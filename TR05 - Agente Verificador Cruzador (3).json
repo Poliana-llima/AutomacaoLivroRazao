@@ -1,0 +1,1453 @@
+{
+  "name": "TR05 - Agente Verificador Cruzador",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -608,
+        -752
+      ],
+      "id": "bc536ed0-9862-4f41-a389-f4659a956eeb",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1aozAOplCWIcfMyK7xYV1Vf9dBe3bDQ-P-jR665PWvO8",
+          "mode": "list",
+          "cachedResultName": "2026_real_tbRazao",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1aozAOplCWIcfMyK7xYV1Vf9dBe3bDQ-P-jR665PWvO8/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1587835780,
+          "mode": "list",
+          "cachedResultName": "11",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1aozAOplCWIcfMyK7xYV1Vf9dBe3bDQ-P-jR665PWvO8/edit#gid=1587835780"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -384,
+        -752
+      ],
+      "id": "49496e5d-b985-4855-837c-8701b292bcc0",
+      "name": "Ler: Planilha_atual",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "a6u82iNEVMO0D4Fj",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nconst TAMANHO_LOTE = 100;\n\nfunction texto(value) {\n  return String(value ?? \"\").trim();\n}\n\nfunction upper(value) {\n  return texto(value).toUpperCase();\n}\n\nconst selecionados = [];\n\nfor (const item of items) {\n  const row = item.json || {};\n\n  const statusProcessamento =\n    upper(row.STATUS_PROCESSAMENTO);\n\n  const statusVerificacao =\n    upper(row.STATUS_VERIFICACAO);\n\n  const competencia =\n    texto(row.COMPETENCIA_AUTOMATIZADO);\n\n  // TESTE CONTROLADO:\n  // processar somente registros de agosto/2026.\n  if (competencia !== \"11/2026\") {\n    continue;\n  }\n\n  // TR05 só verifica registros já preenchidos pelo Cruzador.\n  if (statusProcessamento !== \"PREENCHIDO_CRUZADOR\") {\n    continue;\n  }\n\n  // Só entra na fila:\n  // 1. registro nunca verificado;\n  // 2. registro marcado explicitamente para reprocessamento.\n  const podeVerificar =\n    statusVerificacao === \"\" ||\n    statusVerificacao === \"REPROCESSAR\";\n\n  if (!podeVerificar) {\n    continue;\n  }\n\n  selecionados.push({\n    json: {\n      ...row,\n\n      STATUS_SELECAO_VERIFICADOR:\n        \"SELECIONADO_PARA_VERIFICACAO\",\n\n      MOTIVO_SELECAO_VERIFICADOR:\n        statusVerificacao === \"REPROCESSAR\"\n          ? \"REPROCESSAMENTO_SOLICITADO\"\n          : \"AGUARDANDO_VERIFICACAO\"\n    }\n  });\n}\n\n// Processa primeiro as linhas mais antigas / menores.\nselecionados.sort((a, b) => {\n  const rowA = Number(a.json.row_number || 0);\n  const rowB = Number(b.json.row_number || 0);\n\n  return rowA - rowB;\n});\n\n// Máximo de 100 registros por execução.\nreturn selecionados.slice(0, TAMANHO_LOTE);"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -160,
+        -752
+      ],
+      "id": "b1c59fe8-ff45-499a-a3d2-6ace05d6507b",
+      "name": "Selecionar lançamentos para Verificação",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        304,
+        -896
+      ],
+      "id": "827b34b8-d156-4394-81d0-6a0c13ce0955",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "name": "Replace Me",
+      "typeVersion": 1,
+      "position": [
+        5264,
+        448
+      ],
+      "id": "ebfeeecf-2a52-4699-80db-e8435872c03b",
+      "placeholder": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nfunction removeAccents(value = \"\") {\n  return String(value ?? \"\")\n    .normalize(\"NFD\")\n    .replace(/[\\u0300-\\u036f]/g, \"\");\n}\n\nfunction texto(value) {\n  return String(value ?? \"\").trim();\n}\n\nfunction norm(value) {\n  return removeAccents(texto(value))\n    .toUpperCase()\n    .replace(/[.,;:()[\\]{}\"']/g, \" \")\n    .replace(/\\//g, \" \")\n    .replace(/-/g, \" \")\n    .replace(/\\s+/g, \" \")\n    .trim();\n}\n\nfunction numero(value) {\n  if (typeof value === \"number\") {\n    return value;\n  }\n\n  let text = texto(value);\n\n  if (!text) {\n    return 0;\n  }\n\n  text = text\n    .replace(/R\\$/gi, \"\")\n    .replace(/\\s/g, \"\");\n\n  // 2.728,89\n  if (text.includes(\",\") && text.includes(\".\")) {\n    text = text\n      .replace(/\\./g, \"\")\n      .replace(\",\", \".\");\n  } else if (text.includes(\",\")) {\n    text = text.replace(\",\", \".\");\n  }\n\n  const n = Number(text);\n\n  return Number.isFinite(n) ? n : 0;\n}\n\nfunction escolherContaEfetiva(row) {\n  const debito = texto(row[\"Nome conta debito\"]);\n  const credito = texto(row[\"Nome conta credito\"]);\n\n  if (debito) {\n    return {\n      conta: debito,\n      origem: \"DEBITO\"\n    };\n  }\n\n  if (credito) {\n    return {\n      conta: credito,\n      origem: \"CREDITO\"\n    };\n  }\n\n  return {\n    conta: \"\",\n    origem: \"SEM_CONTA\"\n  };\n}\n\nconst saida = [];\n\nfor (const item of items) {\n  const row = item.json || {};\n\n  const contaInfo = escolherContaEfetiva(row);\n\n  const rowNumber = texto(row.row_number);\n  const data = texto(row.Data);\n  const doc = texto(row.Doc);\n  const complemento = texto(row.Complemento);\n\n  const nomeCusto = texto(row[\"Nome custo\"]);\n  const nomeConta = contaInfo.conta;\n\n  const valorDebito = numero(row.Debito);\n  const valorCredito = numero(row.Credito);\n  const saldo = numero(row.Saldo);\n\n  const valorEfetivo =\n    valorDebito !== 0\n      ? valorDebito\n      : valorCredito !== 0\n        ? valorCredito\n        : saldo;\n\n  // ==========================================================\n  // CLASSIFICAÇÃO PRODUZIDA PELO CRUZADOR\n  // ==========================================================\n  const capexCruzador =\n    texto(row.CAPEX_AUTOMATIZADO);\n\n  const contaCruzador =\n    texto(row.CONTA_AUTOMATIZADO);\n\n  const observacaoCruzador =\n    texto(row.OBSERVACAO_AUTOMATIZADO);\n\n  const clienteCruzador =\n    texto(row.CLIENTE_CORRETO_AUTOMATIZADO);\n\n  // ==========================================================\n  // CHAVE PARA BUSCA EXATA NA BASE HUMANA 2026\n  //\n  // Não usamos somente Doc.\n  // ==========================================================\n  const chaveExata = [\n    norm(data),\n    norm(doc),\n    norm(nomeCusto),\n    norm(nomeConta),\n    norm(complemento),\n    String(valorEfetivo)\n  ].join(\" | \");\n\n  // ==========================================================\n  // CHAVE ESTRUTURAL PARA FALLBACK\n  // ==========================================================\n  const chaveEstrutural = [\n    norm(nomeCusto),\n    norm(nomeConta)\n  ].join(\" | \");\n\n  saida.push({\n    json: {\n      ...row,\n\n      // IDENTIDADE\n      VERIFICADOR_ROW_NUMBER: rowNumber,\n      VERIFICADOR_DOC: doc,\n      VERIFICADOR_DATA: data,\n\n      // DADOS OBJETIVOS\n      VERIFICADOR_COMPLEMENTO: complemento,\n\n      VERIFICADOR_NOME_CUSTO: nomeCusto,\n      VERIFICADOR_NOME_CUSTO_NORM: norm(nomeCusto),\n\n      VERIFICADOR_NOME_CONTA: nomeConta,\n      VERIFICADOR_NOME_CONTA_NORM: norm(nomeConta),\n      VERIFICADOR_ORIGEM_CONTA: contaInfo.origem,\n\n      VERIFICADOR_VALOR: valorEfetivo,\n\n      // RESULTADO QUE SERÁ AUDITADO\n      VERIFICADOR_CAPEX_CRUZADOR: capexCruzador,\n      VERIFICADOR_CONTA_CRUZADOR: contaCruzador,\n      VERIFICADOR_OBSERVACAO_CRUZADOR: observacaoCruzador,\n      VERIFICADOR_CLIENTE_CRUZADOR: clienteCruzador,\n\n      // CONTEXTO DA REGRA\n      VERIFICADOR_REGRA_APLICADA:\n        texto(row.REGRA_APLICADA),\n\n      VERIFICADOR_FONTE_CLASSIFICACAO:\n        texto(row.FONTE_CLASSIFICACAO),\n\n      // CHAVES DE CONSULTA\n      VERIFICADOR_CHAVE_EXATA: chaveExata,\n      VERIFICADOR_CHAVE_ESTRUTURAL: chaveEstrutural,\n\n      STATUS_PAYLOAD_VERIFICADOR:\n        \"PAYLOAD_VERIFICADOR_PREPARADO\"\n    }\n  });\n}\n\nreturn saida;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        -880
+      ],
+      "id": "f30a2ae8-8ecd-488c-9fff-0dc1011c2b37",
+      "name": "Preparar payload Verificador"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1tmu3ZKm0JyOvtSUOBUYeozRidZXmBeygRz60lDCpPH0",
+          "mode": "list",
+          "cachedResultName": "Teste_razao",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1tmu3ZKm0JyOvtSUOBUYeozRidZXmBeygRz60lDCpPH0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1827717779,
+          "mode": "list",
+          "cachedResultName": "tbRazao_01_07_2027",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1tmu3ZKm0JyOvtSUOBUYeozRidZXmBeygRz60lDCpPH0/edit#gid=1827717779"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -384,
+        -944
+      ],
+      "id": "e484de5e-8b6b-4d17-9a22-df12e94ec7ee",
+      "name": "Ler: Base Humana 2026",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "a6u82iNEVMO0D4Fj",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "chooseBranch",
+        "useDataOfInput": 2
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        96,
+        -928
+      ],
+      "id": "2cebbcd7-4761-42f1-a3ed-974ca1eb063b",
+      "name": "Merge - Aguardar Base Humana"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\n// A Base Humana foi carregada uma única vez antes do loop.\n// Portanto, sempre buscamos os registros da execução 0 desse node.\nconst baseHumana = $items(\n  \"Ler: Base Humana 2026\",\n  0,\n  0\n);\n\nfunction texto(value) {\n  return String(value ?? \"\").trim();\n}\n\nfunction removeAccents(value = \"\") {\n  return String(value ?? \"\")\n    .normalize(\"NFD\")\n    .replace(/[\\u0300-\\u036f]/g, \"\");\n}\n\nfunction norm(value) {\n  return removeAccents(texto(value))\n    .toUpperCase()\n    .replace(/[.,;:()[\\]{}\"']/g, \" \")\n    .replace(/\\//g, \" \")\n    .replace(/-/g, \" \")\n    .replace(/\\s+/g, \" \")\n    .trim();\n}\n\nfunction numero(value) {\n  if (typeof value === \"number\") {\n    return value;\n  }\n\n  let text = texto(value);\n\n  if (!text) {\n    return 0;\n  }\n\n  text = text\n    .replace(/R\\$/gi, \"\")\n    .replace(/\\s/g, \"\");\n\n  // Ex.: 2.728,89\n  if (text.includes(\",\") && text.includes(\".\")) {\n    text = text\n      .replace(/\\./g, \"\")\n      .replace(\",\", \".\");\n  } else if (text.includes(\",\")) {\n    text = text.replace(\",\", \".\");\n  }\n\n  const n = Number(text);\n\n  return Number.isFinite(n) ? n : 0;\n}\n\nfunction escolherContaEfetiva(row) {\n  const debito = texto(row[\"Nome conta debito\"]);\n  const credito = texto(row[\"Nome conta credito\"]);\n\n  if (debito) {\n    return debito;\n  }\n\n  if (credito) {\n    return credito;\n  }\n\n  return \"\";\n}\n\nfunction escolherValorEfetivo(row) {\n  const debito = numero(row.Debito);\n  const credito = numero(row.Credito);\n  const saldo = numero(row.Saldo);\n\n  if (debito !== 0) {\n    return debito;\n  }\n\n  if (credito !== 0) {\n    return credito;\n  }\n\n  return Math.abs(saldo);\n}\n\nfunction criarChaveExata(row) {\n  const data = texto(row.Data);\n  const doc = texto(row.Doc);\n  const nomeCusto = texto(row[\"Nome custo\"]);\n  const nomeConta = escolherContaEfetiva(row);\n  const complemento = texto(row.Complemento);\n  const valor = escolherValorEfetivo(row);\n\n  return [\n    norm(data),\n    norm(doc),\n    norm(nomeCusto),\n    norm(nomeConta),\n    norm(complemento),\n    String(valor)\n  ].join(\" | \");\n}\n\nconst saida = [];\n\nfor (const item of items) {\n  const atual = item.json || {};\n\n  const chaveProcurada =\n    texto(atual.VERIFICADOR_CHAVE_EXATA);\n\n  // ==========================================================\n  // BUSCA EXATA NA BASE HUMANA 2026\n  // ==========================================================\n  const encontrados = [];\n\n  for (const itemBase of baseHumana) {\n    const humano = itemBase.json || {};\n\n    const chaveHumana = criarChaveExata(humano);\n\n    if (chaveHumana !== chaveProcurada) {\n      continue;\n    }\n\n    encontrados.push({\n      row_number_humano:\n        texto(humano.row_number),\n\n      data:\n        texto(humano.Data),\n\n      doc:\n        texto(humano.Doc),\n\n      complemento:\n        texto(humano.Complemento),\n\n      nome_custo:\n        texto(humano[\"Nome custo\"]),\n\n      nome_conta:\n        escolherContaEfetiva(humano),\n\n      valor:\n        escolherValorEfetivo(humano),\n\n      capex_humano:\n        texto(humano[\"Capex/OH/FB/CART\"]),\n\n      conta_humana:\n        texto(humano.Conta),\n\n      observacao_humana:\n        texto(humano[\"Observação\"]),\n\n      cliente_humano:\n        texto(humano[\"cliente ajustado\"]),\n\n      competencia_humana:\n        texto(humano[\"Competência\"]),\n\n      chave_exata:\n        chaveHumana\n    });\n  }\n\n  const encontrou =\n    encontrados.length > 0;\n\n  const primeiro =\n    encontrados[0] || {};\n\n  // ==========================================================\n  // DETECTAR SE EXISTEM MÚLTIPLOS MATCHES COM CLASSIFICAÇÕES\n  // DIFERENTES\n  // ==========================================================\n  const assinaturasClassificacao = new Set(\n    encontrados.map(r => {\n      return [\n        norm(r.capex_humano),\n        norm(r.conta_humana),\n        norm(r.observacao_humana),\n        norm(r.cliente_humano)\n      ].join(\" | \");\n    })\n  );\n\n  const matchAmbiguo =\n    encontrados.length > 1 &&\n    assinaturasClassificacao.size > 1;\n\n  saida.push({\n    json: {\n      ...atual,\n\n      // ======================================================\n      // RESULTADO DO MATCH EXATO\n      // ======================================================\n      VERIFICADOR_MATCH_EXATO_ENCONTRADO:\n        encontrou,\n\n      VERIFICADOR_TOTAL_MATCH_EXATO:\n        encontrados.length,\n\n      VERIFICADOR_MATCH_EXATO_AMBIGUO:\n        matchAmbiguo,\n\n      VERIFICADOR_BASE_ROW_NUMBER:\n        primeiro.row_number_humano || \"\",\n\n      // ======================================================\n      // CLASSIFICAÇÃO HUMANA ENCONTRADA\n      // ======================================================\n      VERIFICADOR_CAPEX_HUMANO:\n        primeiro.capex_humano || \"\",\n\n      VERIFICADOR_CONTA_HUMANO:\n        primeiro.conta_humana || \"\",\n\n      VERIFICADOR_OBSERVACAO_HUMANO:\n        primeiro.observacao_humana || \"\",\n\n      VERIFICADOR_CLIENTE_HUMANO:\n        primeiro.cliente_humano || \"\",\n\n      VERIFICADOR_COMPETENCIA_HUMANA:\n        primeiro.competencia_humana || \"\",\n\n      // Mantemos todos os matches para auditoria,\n      // caso exista mais de um.\n      VERIFICADOR_MATCHES_EXATOS:\n        encontrados,\n\n      STATUS_CONSULTA_BASE_HUMANA:\n        !encontrou\n          ? \"SEM_MATCH_EXATO\"\n          : matchAmbiguo\n            ? \"MATCH_EXATO_AMBIGUO\"\n            : \"MATCH_EXATO_ENCONTRADO\"\n    }\n  });\n}\n\nreturn saida;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        -880
+      ],
+      "id": "03b61a11-1155-4f7e-877b-cb080cbcd2fe",
+      "name": "Consultar match exato Base Humana 2026"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nfunction texto(value) {\n  return String(value ?? \"\").trim();\n}\n\nfunction removeAccents(value = \"\") {\n  return String(value ?? \"\")\n    .normalize(\"NFD\")\n    .replace(/[\\u0300-\\u036f]/g, \"\");\n}\n\nfunction norm(value) {\n  return removeAccents(texto(value))\n    .toUpperCase()\n    .replace(/\\s+/g, \" \")\n    .trim();\n}\n\nfunction iguais(a, b) {\n  return norm(a) === norm(b);\n}\n\nconst saida = [];\n\nfor (const item of items) {\n  const row = item.json || {};\n\n  const encontrouMatch =\n    row.VERIFICADOR_MATCH_EXATO_ENCONTRADO === true;\n\n  const matchAmbiguo =\n    row.VERIFICADOR_MATCH_EXATO_AMBIGUO === true;\n\n  // ==========================================================\n  // 1. SEM MATCH EXATO\n  // ==========================================================\n  if (!encontrouMatch) {\n    saida.push({\n      json: {\n        ...row,\n\n        VERIFICADOR_CAPEX_OK: null,\n        VERIFICADOR_CONTA_OK: null,\n        VERIFICADOR_OBSERVACAO_OK: null,\n        VERIFICADOR_CLIENTE_OK: null,\n\n        VERIFICADOR_OBSERVACAO_DIFERENTE_INFORMATIVA: null,\n\n        VERIFICADOR_CAMPOS_DIVERGENTES: \"\",\n\n        VERIFICADOR_DECISAO_DETERMINISTICA:\n          \"NAO_CONCLUSIVO\",\n\n        VERIFICADOR_MOTIVO_DECISAO:\n          \"Não foi encontrada correspondência exata na Base Humana 2026.\",\n\n        VERIFICADOR_PROXIMA_ACAO:\n          \"BUSCAR_EVIDENCIAS_SEMELHANTES\",\n\n        STATUS_VERIFICACAO_INTERNA:\n          \"SEM_MATCH_EXATO\"\n      }\n    });\n\n    continue;\n  }\n\n  // ==========================================================\n  // 2. MATCH EXATO AMBÍGUO\n  // ==========================================================\n  if (matchAmbiguo) {\n    saida.push({\n      json: {\n        ...row,\n\n        VERIFICADOR_CAPEX_OK: null,\n        VERIFICADOR_CONTA_OK: null,\n        VERIFICADOR_OBSERVACAO_OK: null,\n        VERIFICADOR_CLIENTE_OK: null,\n\n        VERIFICADOR_OBSERVACAO_DIFERENTE_INFORMATIVA: null,\n\n        VERIFICADOR_CAMPOS_DIVERGENTES: \"\",\n\n        VERIFICADOR_DECISAO_DETERMINISTICA:\n          \"NAO_CONCLUSIVO\",\n\n        VERIFICADOR_MOTIVO_DECISAO:\n          \"A Base Humana 2026 possui mais de uma classificação para a mesma chave exata.\",\n\n        VERIFICADOR_PROXIMA_ACAO:\n          \"ANALISAR_AMBIGUIDADE\",\n\n        STATUS_VERIFICACAO_INTERNA:\n          \"MATCH_EXATO_AMBIGUO\"\n      }\n    });\n\n    continue;\n  }\n\n  // ==========================================================\n  // 3. COMPARAÇÃO CRUZADOR x HUMANO\n  // ==========================================================\n\n  const capexOK = iguais(\n    row.VERIFICADOR_CAPEX_CRUZADOR,\n    row.VERIFICADOR_CAPEX_HUMANO\n  );\n\n  const contaOK = iguais(\n    row.VERIFICADOR_CONTA_CRUZADOR,\n    row.VERIFICADOR_CONTA_HUMANO\n  );\n\n  const observacaoOK = iguais(\n    row.VERIFICADOR_OBSERVACAO_CRUZADOR,\n    row.VERIFICADOR_OBSERVACAO_HUMANO\n  );\n\n  const clienteOK = iguais(\n    row.VERIFICADOR_CLIENTE_CRUZADOR,\n    row.VERIFICADOR_CLIENTE_HUMANO\n  );\n\n  // ==========================================================\n  // IMPORTANTE:\n  //\n  // Somente estes três campos determinam divergência:\n  //\n  // CAPEX\n  // CONTA\n  // CLIENTE\n  //\n  // OBSERVAÇÃO passa a ser apenas informativa.\n  // ==========================================================\n  const divergentes = [];\n\n  if (!capexOK) {\n    divergentes.push(\"CAPEX\");\n  }\n\n  if (!contaOK) {\n    divergentes.push(\"CONTA\");\n  }\n\n  if (!clienteOK) {\n    divergentes.push(\"CLIENTE\");\n  }\n\n  const observacaoDiferente =\n    !observacaoOK;\n\n  const classificacaoCorreta =\n    divergentes.length === 0;\n\n  let motivo = \"\";\n\n  if (classificacaoCorreta) {\n\n    if (observacaoDiferente) {\n      motivo =\n        \"CAPEX, CONTA e CLIENTE do Cruzador coincidem com a Base Humana 2026. A OBSERVACAO é diferente, mas foi tratada apenas como informação complementar e não como divergência de classificação.\";\n    } else {\n      motivo =\n        \"A classificação do Cruzador coincide integralmente com a Base Humana 2026 nos campos CAPEX, CONTA e CLIENTE.\";\n    }\n\n  } else {\n\n    motivo =\n      `A classificação do Cruzador diverge da Base Humana 2026 nos campos classificatórios: ${divergentes.join(\", \")}.`;\n\n    if (observacaoDiferente) {\n      motivo +=\n        \" A OBSERVACAO também é diferente, mas foi mantida apenas como informação contextual.\";\n    }\n  }\n\n  saida.push({\n    json: {\n      ...row,\n\n      // ======================================================\n      // RESULTADO CAMPO A CAMPO\n      // ======================================================\n      VERIFICADOR_CAPEX_OK:\n        capexOK,\n\n      VERIFICADOR_CONTA_OK:\n        contaOK,\n\n      VERIFICADOR_OBSERVACAO_OK:\n        observacaoOK,\n\n      VERIFICADOR_CLIENTE_OK:\n        clienteOK,\n\n      // A diferença de observação continua visível,\n      // mas não gera divergência.\n      VERIFICADOR_OBSERVACAO_DIFERENTE_INFORMATIVA:\n        observacaoDiferente,\n\n      // Somente CAPEX, CONTA e CLIENTE entram aqui.\n      VERIFICADOR_CAMPOS_DIVERGENTES:\n        divergentes.join(\" | \"),\n\n      // ======================================================\n      // DECISÃO\n      // ======================================================\n      VERIFICADOR_DECISAO_DETERMINISTICA:\n        classificacaoCorreta\n          ? \"CONFIRMAR\"\n          : \"DIVERGENCIA\",\n\n      VERIFICADOR_MOTIVO_DECISAO:\n        motivo,\n\n      VERIFICADOR_PROXIMA_ACAO:\n        classificacaoCorreta\n          ? \"ENCERRAR_COMO_CONFIRMADO\"\n          : \"ANALISAR_DIVERGENCIA\",\n\n      STATUS_VERIFICACAO_INTERNA:\n        classificacaoCorreta\n          ? \"CONFIRMADO_MATCH_EXATO\"\n          : \"DIVERGENCIA_MATCH_EXATO\"\n    }\n  });\n}\n\nreturn saida;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1024,
+        -912
+      ],
+      "id": "6fedfa57-69b1-4a45-8d35-1ce48d0932c7",
+      "name": "Comparar Cruzador x Humano"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nfunction texto(value) {\n  return String(value ?? \"\").trim();\n}\n\nconst saida = [];\n\nfor (const item of items) {\n  const row = item.json || {};\n\n  const rowNumber =\n    texto(row.VERIFICADOR_ROW_NUMBER || row.row_number);\n\n  const podeConfirmar =\n    rowNumber !== \"\" &&\n    row.VERIFICADOR_MATCH_EXATO_ENCONTRADO === true &&\n    row.VERIFICADOR_MATCH_EXATO_AMBIGUO === false &&\n    texto(row.VERIFICADOR_DECISAO_DETERMINISTICA).toUpperCase() === \"CONFIRMAR\" &&\n    texto(row.VERIFICADOR_PROXIMA_ACAO).toUpperCase() === \"ENCERRAR_COMO_CONFIRMADO\";\n\n  saida.push({\n    json: {\n      row_number: rowNumber,\n\n      // -------------------------------------------------------\n      // RESULTADO FINAL DA VERIFICAÇÃO\n      // -------------------------------------------------------\n      STATUS_VERIFICACAO:\n        podeConfirmar\n          ? \"CONFIRMADO\"\n          : \"ERRO_CONFIRMACAO\",\n\n      DATA_VERIFICACAO:\n        new Date().toISOString(),\n\n      FONTE_VERIFICACAO:\n        podeConfirmar\n          ? \"BASE_HUMANA_2026_MATCH_EXATO\"\n          : \"\",\n\n      TIPO_VERIFICACAO:\n        \"MATCH_EXATO\",\n\n      MOTIVO_VERIFICACAO:\n        texto(row.VERIFICADOR_MOTIVO_DECISAO),\n\n      CAMPOS_DIVERGENTES_VERIFICACAO:\n        texto(row.VERIFICADOR_CAMPOS_DIVERGENTES),\n\n      // -------------------------------------------------------\n      // AUDITORIA: RESULTADO DO CRUZADOR\n      // -------------------------------------------------------\n      CAPEX_CRUZADOR_VERIFICADO:\n        texto(row.VERIFICADOR_CAPEX_CRUZADOR),\n\n      CONTA_CRUZADOR_VERIFICADA:\n        texto(row.VERIFICADOR_CONTA_CRUZADOR),\n\n      OBSERVACAO_CRUZADOR_VERIFICADA:\n        texto(row.VERIFICADOR_OBSERVACAO_CRUZADOR),\n\n      CLIENTE_CRUZADOR_VERIFICADO:\n        texto(row.VERIFICADOR_CLIENTE_CRUZADOR),\n\n      // -------------------------------------------------------\n      // AUDITORIA: REFERÊNCIA HUMANA\n      // -------------------------------------------------------\n      CAPEX_REFERENCIA_HUMANA:\n        texto(row.VERIFICADOR_CAPEX_HUMANO),\n\n      CONTA_REFERENCIA_HUMANA:\n        texto(row.VERIFICADOR_CONTA_HUMANO),\n\n      OBSERVACAO_REFERENCIA_HUMANA:\n        texto(row.VERIFICADOR_OBSERVACAO_HUMANO),\n\n      CLIENTE_REFERENCIA_HUMANA:\n        texto(row.VERIFICADOR_CLIENTE_HUMANO),\n\n      BASE_HUMANA_ROW_NUMBER:\n        texto(row.VERIFICADOR_BASE_ROW_NUMBER),\n\n      // -------------------------------------------------------\n      // PROTEÇÃO PARA O FUTURO UPDATE ROW\n      // -------------------------------------------------------\n      PODE_GRAVAR_VERIFICACAO:\n        podeConfirmar,\n\n      STATUS_SAIDA_VERIFICADOR:\n        podeConfirmar\n          ? \"CONFIRMACAO_PREPARADA\"\n          : \"ERRO_PREPARAR_CONFIRMACAO\"\n    }\n  });\n}\n\nreturn saida;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        -1072
+      ],
+      "id": "c58030ad-2054-4d66-b469-8df3031d566c",
+      "name": "Preparar saída CONFIRMADO"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "3ffa1995-8cfc-4ade-81ca-93d89235d62a",
+              "leftValue": "={{ $json.PODE_GRAVAR_VERIFICACAO }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2304,
+        -1072
+      ],
+      "id": "f740cc4c-cdb4-4727-af81-701afbae555b",
+      "name": "Pode gravar verificação?"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1aozAOplCWIcfMyK7xYV1Vf9dBe3bDQ-P-jR665PWvO8",
+          "mode": "list",
+          "cachedResultName": "2026_real_tbRazao",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1aozAOplCWIcfMyK7xYV1Vf9dBe3bDQ-P-jR665PWvO8/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1587835780,
+          "mode": "list",
+          "cachedResultName": "11",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1aozAOplCWIcfMyK7xYV1Vf9dBe3bDQ-P-jR665PWvO8/edit#gid=1587835780"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $json.row_number }}",
+            "CAMPOS_PENDENTES_IA": "={{ $json.STATUS_VERIFICACAO }}"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "CL",
+              "displayName": "CL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Data",
+              "displayName": "Data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Doc",
+              "displayName": "Doc",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Complemento",
+              "displayName": "Complemento",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Cod.Custo",
+              "displayName": "Cod.Custo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Nome custo",
+              "displayName": "Nome custo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Debito",
+              "displayName": "Debito",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Nome conta debito",
+              "displayName": "Nome conta debito",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Credito",
+              "displayName": "Credito",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Nome conta credito",
+              "displayName": "Nome conta credito",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Classif.",
+              "displayName": "Classif.",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CAPEX_AUTOMATIZADO",
+              "displayName": "CAPEX_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CONTA_AUTOMATIZADO",
+              "displayName": "CONTA_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "OBSERVACAO_AUTOMATIZADO",
+              "displayName": "OBSERVACAO_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CLIENTE_CORRETO_AUTOMATIZADO",
+              "displayName": "CLIENTE_CORRETO_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "COMPETENCIA_AUTOMATIZADO",
+              "displayName": "COMPETENCIA_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "STATUS_PROCESSAMENTO",
+              "displayName": "STATUS_PROCESSAMENTO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CAMPOS_PENDENTES_IA",
+              "displayName": "CAMPOS_PENDENTES_IA",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2576,
+        -1264
+      ],
+      "id": "32a5e718-06db-45d1-98ce-77156cd75c2e",
+      "name": "Atualizar Razão - VERIFICACAO CONFIRMADA",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "a6u82iNEVMO0D4Fj",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        4960,
+        -464
+      ],
+      "id": "a2727691-d411-4686-891e-425986c472a4",
+      "name": "Finalizar item verificado"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nconst baseHumana = $items(\n  \"Ler: Base Humana 2026\",\n  0,\n  0\n);\n\n// ============================================================\n// CONFIGURAÇÃO\n// ============================================================\n\nconst LIMITE_MESMO_CUSTO = 5;\nconst LIMITE_MESMA_NATUREZA = 5;\n\n// ============================================================\n// FUNÇÕES BÁSICAS\n// ============================================================\n\nfunction texto(value) {\n  return String(value ?? \"\").trim();\n}\n\nfunction removeAccents(value = \"\") {\n  return String(value ?? \"\")\n    .normalize(\"NFD\")\n    .replace(/[\\u0300-\\u036f]/g, \"\");\n}\n\nfunction norm(value) {\n  return removeAccents(texto(value))\n    .toUpperCase()\n    .replace(/[.,;:()[\\]{}\"']/g, \" \")\n    .replace(/\\//g, \" \")\n    .replace(/-/g, \" \")\n    .replace(/\\s+/g, \" \")\n    .trim();\n}\n\nfunction numero(value) {\n  if (typeof value === \"number\") {\n    return value;\n  }\n\n  let valueText = texto(value);\n\n  if (!valueText) {\n    return 0;\n  }\n\n  valueText = valueText\n    .replace(/R\\$/gi, \"\")\n    .replace(/\\s/g, \"\");\n\n  if (\n    valueText.includes(\",\") &&\n    valueText.includes(\".\")\n  ) {\n    valueText = valueText\n      .replace(/\\./g, \"\")\n      .replace(\",\", \".\");\n  } else if (valueText.includes(\",\")) {\n    valueText = valueText.replace(\",\", \".\");\n  }\n\n  const n = Number(valueText);\n\n  return Number.isFinite(n)\n    ? n\n    : 0;\n}\n\n// ============================================================\n// CONTA / VALOR EFETIVOS\n// ============================================================\n\nfunction escolherContaEfetiva(row) {\n  const debito =\n    texto(row[\"Nome conta debito\"]);\n\n  const credito =\n    texto(row[\"Nome conta credito\"]);\n\n  if (debito) {\n    return debito;\n  }\n\n  if (credito) {\n    return credito;\n  }\n\n  return \"\";\n}\n\nfunction escolherValorEfetivo(row) {\n  const debito =\n    numero(row.Debito);\n\n  const credito =\n    numero(row.Credito);\n\n  const saldo =\n    numero(row.Saldo);\n\n  if (debito !== 0) {\n    return debito;\n  }\n\n  if (credito !== 0) {\n    return credito;\n  }\n\n  return Math.abs(saldo);\n}\n\n// ============================================================\n// CHAVE EXATA\n// ============================================================\n\nfunction criarChaveExata(row) {\n  return [\n    norm(row.Data),\n    norm(row.Doc),\n    norm(row[\"Nome custo\"]),\n    norm(escolherContaEfetiva(row)),\n    norm(row.Complemento),\n    String(escolherValorEfetivo(row))\n  ].join(\" | \");\n}\n\n// ============================================================\n// TOKENIZAÇÃO\n// ============================================================\n\nconst STOPWORDS = new Set([\n  \"VALOR\",\n  \"REF\",\n  \"REFERENTE\",\n  \"NUC\",\n  \"NF\",\n  \"NOTA\",\n  \"FISCAL\",\n  \"CONFORME\",\n  \"LOTE\",\n  \"LTDA\",\n  \"DE\",\n  \"DA\",\n  \"DO\",\n  \"DAS\",\n  \"DOS\",\n  \"E\",\n  \"EM\",\n  \"PARA\",\n  \"POR\",\n  \"COM\",\n  \"A\",\n  \"O\",\n  \"AS\",\n  \"OS\",\n  \"UM\",\n  \"UMA\"\n]);\n\nfunction tokensSemanticos(value) {\n  return new Set(\n    norm(value)\n      .split(\" \")\n      .map(t => t.trim())\n      .filter(t => {\n        if (!t) {\n          return false;\n        }\n\n        if (t.length < 3) {\n          return false;\n        }\n\n        if (/^\\d+$/.test(t)) {\n          return false;\n        }\n\n        if (STOPWORDS.has(t)) {\n          return false;\n        }\n\n        return true;\n      })\n  );\n}\n\nfunction similaridadeTokens(a, b) {\n  const ta =\n    tokensSemanticos(a);\n\n  const tb =\n    tokensSemanticos(b);\n\n  if (\n    ta.size === 0 ||\n    tb.size === 0\n  ) {\n    return 0;\n  }\n\n  let comuns = 0;\n\n  for (const token of ta) {\n    if (tb.has(token)) {\n      comuns++;\n    }\n  }\n\n  const uniao =\n    new Set([\n      ...ta,\n      ...tb\n    ]).size;\n\n  if (uniao === 0) {\n    return 0;\n  }\n\n  return comuns / uniao;\n}\n\n// ============================================================\n// RESUMO DE CLASSIFICAÇÕES\n// ============================================================\n\nfunction resumirCampo(registros, campo) {\n  const mapa = new Map();\n\n  for (const registro of registros) {\n    const valor =\n      texto(registro[campo]);\n\n    if (!valor) {\n      continue;\n    }\n\n    const chave =\n      norm(valor);\n\n    if (!mapa.has(chave)) {\n      mapa.set(chave, {\n        valor,\n        quantidade: 0\n      });\n    }\n\n    mapa.get(chave).quantidade++;\n  }\n\n  const totalValidos =\n    [...mapa.values()]\n      .reduce(\n        (acc, x) => acc + x.quantidade,\n        0\n      );\n\n  return [...mapa.values()]\n    .sort(\n      (a, b) =>\n        b.quantidade -\n        a.quantidade\n    )\n    .map(x => ({\n      valor: x.valor,\n      quantidade: x.quantidade,\n      percentual:\n        totalValidos > 0\n          ? Number(\n              (\n                x.quantidade /\n                totalValidos *\n                100\n              ).toFixed(2)\n            )\n          : 0\n    }));\n}\n\nfunction criarResumo(registros) {\n  return {\n    total_registros:\n      registros.length,\n\n    capex:\n      resumirCampo(\n        registros,\n        \"capex_humano\"\n      ),\n\n    conta:\n      resumirCampo(\n        registros,\n        \"conta_humana\"\n      ),\n\n    cliente:\n      resumirCampo(\n        registros,\n        \"cliente_humano\"\n      )\n  };\n}\n\n// ============================================================\n// IDENTIDADE DE EVIDÊNCIA\n// ============================================================\n\nfunction identidadeEvidencia(registro) {\n  const rowNumber =\n    texto(registro.row_number_humano);\n\n  if (rowNumber) {\n    return `ROW:${rowNumber}`;\n  }\n\n  return [\n    registro.data,\n    registro.doc,\n    registro.nome_custo,\n    registro.nome_conta,\n    registro.complemento\n  ].join(\"|\");\n}\n\n// ============================================================\n// PROCESSAMENTO\n// ============================================================\n\nconst saida = [];\n\nfor (const item of items) {\n  const atual =\n    item.json || {};\n\n  const custoAtual =\n    norm(\n      atual.VERIFICADOR_NOME_CUSTO\n    );\n\n  const contaAtual =\n    texto(\n      atual.VERIFICADOR_NOME_CONTA\n    );\n\n  const contaAtualNorm =\n    norm(contaAtual);\n\n  const complementoAtual =\n    texto(\n      atual.VERIFICADOR_COMPLEMENTO\n    );\n\n  const chaveAtual =\n    texto(\n      atual.VERIFICADOR_CHAVE_EXATA\n    );\n\n  const camposDivergentes =\n    texto(\n      atual.VERIFICADOR_CAMPOS_DIVERGENTES\n    )\n      .split(\"|\")\n      .map(v => norm(v))\n      .filter(Boolean);\n\n  // ==========================================================\n  // CANDIDATOS\n  // ==========================================================\n\n  const candidatosMesmoCusto = [];\n  const candidatosMesmaNatureza = [];\n\n  for (const itemBase of baseHumana) {\n    const humano =\n      itemBase.json || {};\n\n    // --------------------------------------------------------\n    // Não utilizar o próprio MATCH EXATO novamente\n    // --------------------------------------------------------\n\n    const chaveHumana =\n      criarChaveExata(humano);\n\n    if (\n      chaveAtual &&\n      chaveHumana === chaveAtual\n    ) {\n      continue;\n    }\n\n    const custoHumano =\n      texto(\n        humano[\"Nome custo\"]\n      );\n\n    const custoHumanoNorm =\n      norm(custoHumano);\n\n    const contaHumanaOrigem =\n      escolherContaEfetiva(humano);\n\n    const contaHumanaNorm =\n      norm(contaHumanaOrigem);\n\n    const complementoHumano =\n      texto(humano.Complemento);\n\n    const mesmoCusto =\n      custoAtual !== \"\" &&\n      custoHumanoNorm === custoAtual;\n\n    const mesmaContaExata =\n      contaAtualNorm !== \"\" &&\n      contaHumanaNorm === contaAtualNorm;\n\n    // --------------------------------------------------------\n    // Similaridade da natureza contábil\n    //\n    // Ajuda a considerar, por exemplo:\n    //\n    // Gastos com equipamento de TI\n    // Gastos com equipamentos de TI\n    // --------------------------------------------------------\n\n    const similaridadeConta =\n      similaridadeTokens(\n        contaAtual,\n        contaHumanaOrigem\n      );\n\n    const mesmaNaturezaContabil =\n      mesmaContaExata ||\n      similaridadeConta >= 0.75;\n\n    const similaridadeComplemento =\n      similaridadeTokens(\n        complementoAtual,\n        complementoHumano\n      );\n\n    // ========================================================\n    // OBJETO COMUM\n    // ========================================================\n\n    const evidencia = {\n      row_number_humano:\n        texto(humano.row_number),\n\n      data:\n        texto(humano.Data),\n\n      doc:\n        texto(humano.Doc),\n\n      nome_custo:\n        custoHumano,\n\n      nome_conta:\n        contaHumanaOrigem,\n\n      complemento:\n        complementoHumano,\n\n      capex_humano:\n        texto(\n          humano[\"Capex/OH/FB/CART\"]\n        ),\n\n      conta_humana:\n        texto(humano.Conta),\n\n      observacao_humana:\n        texto(\n          humano[\"Observação\"]\n        ),\n\n      cliente_humano:\n        texto(\n          humano[\"cliente ajustado\"]\n        ),\n\n      competencia_humana:\n        texto(\n          humano[\"Competência\"]\n        ),\n\n      mesmo_custo:\n        mesmoCusto,\n\n      mesma_conta_exata:\n        mesmaContaExata,\n\n      mesma_natureza_contabil:\n        mesmaNaturezaContabil,\n\n      similaridade_conta:\n        Number(\n          (\n            similaridadeConta *\n            100\n          ).toFixed(2)\n        ),\n\n      similaridade_complemento:\n        Number(\n          (\n            similaridadeComplemento *\n            100\n          ).toFixed(2)\n        )\n    };\n\n    // ========================================================\n    // BLOCO A — MESMO CUSTO\n    // ========================================================\n\n    if (mesmoCusto) {\n      let scoreCusto = 100;\n\n      // Dentro do mesmo custo, uma natureza contábil igual\n      // ou muito próxima tem grande valor.\n      if (mesmaNaturezaContabil) {\n        scoreCusto += 100;\n      }\n\n      // Similaridade textual acrescenta até 80.\n      scoreCusto += Math.round(\n        similaridadeComplemento * 80\n      );\n\n      candidatosMesmoCusto.push({\n        ...evidencia,\n        score: scoreCusto,\n        tipo_evidencia:\n          \"MESMO_CUSTO\"\n      });\n    }\n\n    // ========================================================\n    // BLOCO B — MESMA CONTA / NATUREZA\n    // ========================================================\n\n    if (mesmaNaturezaContabil) {\n      let scoreNatureza = 100;\n\n      // Se também for mesmo custo, é uma evidência\n      // estrutural fortíssima.\n      if (mesmoCusto) {\n        scoreNatureza += 100;\n      }\n\n      // Grau de semelhança da conta pode acrescentar até 40.\n      scoreNatureza += Math.round(\n        similaridadeConta * 40\n      );\n\n      // Complemento pode acrescentar até 80.\n      scoreNatureza += Math.round(\n        similaridadeComplemento * 80\n      );\n\n      candidatosMesmaNatureza.push({\n        ...evidencia,\n        score: scoreNatureza,\n        tipo_evidencia:\n          \"MESMA_NATUREZA_CONTABIL\"\n      });\n    }\n  }\n\n  // ==========================================================\n  // ORDENAÇÃO BLOCO A\n  // ==========================================================\n\n  candidatosMesmoCusto.sort(\n    (a, b) => {\n\n      if (b.score !== a.score) {\n        return b.score - a.score;\n      }\n\n      if (\n        b.mesma_natureza_contabil !==\n        a.mesma_natureza_contabil\n      ) {\n        return (\n          Number(\n            b.mesma_natureza_contabil\n          ) -\n          Number(\n            a.mesma_natureza_contabil\n          )\n        );\n      }\n\n      return (\n        b.similaridade_complemento -\n        a.similaridade_complemento\n      );\n    }\n  );\n\n  // ==========================================================\n  // TOP 5 MESMO CUSTO\n  // ==========================================================\n\n  const topMesmoCusto =\n    candidatosMesmoCusto.slice(\n      0,\n      LIMITE_MESMO_CUSTO\n    );\n\n  // ==========================================================\n  // EVITAR DUPLICAÇÃO NO BLOCO B\n  // ==========================================================\n\n  const idsJaUsados =\n    new Set(\n      topMesmoCusto.map(\n        identidadeEvidencia\n      )\n    );\n\n  const naturezaSemDuplicados =\n    candidatosMesmaNatureza.filter(\n      evidencia =>\n        !idsJaUsados.has(\n          identidadeEvidencia(\n            evidencia\n          )\n        )\n    );\n\n  // ==========================================================\n  // ORDENAÇÃO BLOCO B\n  // ==========================================================\n\n  naturezaSemDuplicados.sort(\n    (a, b) => {\n\n      if (b.score !== a.score) {\n        return b.score - a.score;\n      }\n\n      if (\n        b.mesmo_custo !==\n        a.mesmo_custo\n      ) {\n        return (\n          Number(b.mesmo_custo) -\n          Number(a.mesmo_custo)\n        );\n      }\n\n      if (\n        b.similaridade_complemento !==\n        a.similaridade_complemento\n      ) {\n        return (\n          b.similaridade_complemento -\n          a.similaridade_complemento\n        );\n      }\n\n      return (\n        b.similaridade_conta -\n        a.similaridade_conta\n      );\n    }\n  );\n\n  // ==========================================================\n  // TOP 5 MESMA NATUREZA\n  // ==========================================================\n\n  const topMesmaNatureza =\n    naturezaSemDuplicados.slice(\n      0,\n      LIMITE_MESMA_NATUREZA\n    );\n\n  // ==========================================================\n  // PACOTE FINAL\n  // ==========================================================\n\n  const evidenciasCombinadas = [\n    ...topMesmoCusto,\n    ...topMesmaNatureza\n  ];\n\n  const temEvidencia =\n    evidenciasCombinadas.length > 0;\n\n  saida.push({\n    json: {\n      ...atual,\n\n      // ======================================================\n      // ESTRATÉGIA\n      // ======================================================\n\n      VERIFICADOR_EVIDENCIAS_ENCONTRADAS:\n        temEvidencia,\n\n      VERIFICADOR_ESTRATEGIA_EVIDENCIAS:\n        \"BLOCOS_BALANCEADOS_CUSTO_NATUREZA\",\n\n      VERIFICADOR_CAMPOS_ANALISADOS:\n        camposDivergentes.join(\" | \"),\n\n      // ======================================================\n      // BLOCO A — PERFIL DO CUSTO / CLIENTE\n      // ======================================================\n\n      VERIFICADOR_TOTAL_CANDIDATOS_MESMO_CUSTO:\n        candidatosMesmoCusto.length,\n\n      VERIFICADOR_TOTAL_EVIDENCIAS_MESMO_CUSTO:\n        topMesmoCusto.length,\n\n      VERIFICADOR_EVIDENCIAS_MESMO_CUSTO_2026:\n        topMesmoCusto,\n\n      VERIFICADOR_RESUMO_MESMO_CUSTO:\n        criarResumo(\n          candidatosMesmoCusto\n        ),\n\n      // ======================================================\n      // BLOCO B — PERFIL DA NATUREZA DA DESPESA\n      // ======================================================\n\n      VERIFICADOR_TOTAL_CANDIDATOS_MESMA_NATUREZA:\n        candidatosMesmaNatureza.length,\n\n      VERIFICADOR_TOTAL_EVIDENCIAS_MESMA_NATUREZA:\n        topMesmaNatureza.length,\n\n      VERIFICADOR_EVIDENCIAS_MESMA_NATUREZA_2026:\n        topMesmaNatureza,\n\n      VERIFICADOR_RESUMO_MESMA_NATUREZA:\n        criarResumo(\n          candidatosMesmaNatureza\n        ),\n\n      // ======================================================\n      // COMPATIBILIDADE COM O CAMPO ANTERIOR\n      // ======================================================\n\n      VERIFICADOR_TOTAL_EVIDENCIAS_ENVIADAS:\n        evidenciasCombinadas.length,\n\n      VERIFICADOR_EVIDENCIAS_2026:\n        evidenciasCombinadas,\n\n      VERIFICADOR_MELHOR_SCORE_MESMO_CUSTO:\n        topMesmoCusto[0]?.score ?? 0,\n\n      VERIFICADOR_MELHOR_SCORE_MESMA_NATUREZA:\n        topMesmaNatureza[0]?.score ?? 0,\n\n      STATUS_BUSCA_EVIDENCIAS:\n        temEvidencia\n          ? \"EVIDENCIAS_BALANCEADAS_ENCONTRADAS\"\n          : \"SEM_EVIDENCIA_SEMELHANTE\"\n    }\n  });\n}\n\nreturn saida;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1840,
+        -912
+      ],
+      "id": "bd93cf0c-170f-47c4-a0e4-04e2ce5fd659",
+      "name": "Buscar evidências semelhantes Base Humana 2026"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nfunction texto(value) {\n  return String(value ?? \"\").trim();\n}\n\nfunction numero(value) {\n  const n = Number(value);\n  return Number.isFinite(n) ? n : 0;\n}\n\nfunction camposDivergentes(value) {\n  return texto(value)\n    .split(\"|\")\n    .map(v => v.trim().toUpperCase())\n    .filter(Boolean);\n}\n\nfunction compactarEvidencia(e = {}) {\n  return {\n    row_number_humano:\n      texto(e.row_number_humano),\n\n    data:\n      texto(e.data),\n\n    doc:\n      texto(e.doc),\n\n    nome_custo:\n      texto(e.nome_custo),\n\n    nome_conta_origem:\n      texto(e.nome_conta),\n\n    complemento:\n      texto(e.complemento),\n\n    capex:\n      texto(e.capex_humano),\n\n    conta:\n      texto(e.conta_humana),\n\n    cliente:\n      texto(e.cliente_humano),\n\n    observacao:\n      texto(e.observacao_humana),\n\n    competencia:\n      texto(e.competencia_humana),\n\n    score:\n      numero(e.score),\n\n    mesmo_custo:\n      e.mesmo_custo === true,\n\n    mesma_natureza_contabil:\n      e.mesma_natureza_contabil === true,\n\n    similaridade_conta:\n      numero(e.similaridade_conta),\n\n    similaridade_complemento:\n      numero(e.similaridade_complemento)\n  };\n}\n\nfunction compactarResumo(resumo = {}) {\n  function top(lista) {\n    if (!Array.isArray(lista)) {\n      return [];\n    }\n\n    return lista\n      .slice(0, 5)\n      .map(x => ({\n        valor:\n          texto(x.valor),\n\n        quantidade:\n          numero(x.quantidade),\n\n        percentual:\n          numero(x.percentual)\n      }));\n  }\n\n  return {\n    total_registros:\n      numero(resumo.total_registros),\n\n    capex:\n      top(resumo.capex),\n\n    conta:\n      top(resumo.conta),\n\n    cliente:\n      top(resumo.cliente)\n  };\n}\n\nconst saida = [];\n\nfor (const item of items) {\n  const row = item.json || {};\n\n  const divergentes =\n    camposDivergentes(\n      row.VERIFICADOR_CAMPOS_DIVERGENTES\n    );\n\n  const evidenciasMesmoCusto =\n    Array.isArray(\n      row.VERIFICADOR_EVIDENCIAS_MESMO_CUSTO_2026\n    )\n      ? row.VERIFICADOR_EVIDENCIAS_MESMO_CUSTO_2026\n          .slice(0, 5)\n          .map(compactarEvidencia)\n      : [];\n\n  const evidenciasMesmaNatureza =\n    Array.isArray(\n      row.VERIFICADOR_EVIDENCIAS_MESMA_NATUREZA_2026\n    )\n      ? row.VERIFICADOR_EVIDENCIAS_MESMA_NATUREZA_2026\n          .slice(0, 5)\n          .map(compactarEvidencia)\n      : [];\n\n  // ==========================================================\n  // PAYLOAD CONTROLADO PARA O AGENTE\n  // ==========================================================\n\n  const payload = {\n    versao:\n      \"TR05_VERIFICADOR_V1\",\n\n    modo_analise:\n    texto(row.VERIFICADOR_MODO_ANALISE) ||\n    \"DIVERGENCIA_MATCH_EXATO\",\n\n    objetivo:\n      \"Verificar os campos classificatorios divergentes entre o Cruzador e a Base Humana 2026.\",\n\n    identidade: {\n      row_number:\n        texto(\n          row.VERIFICADOR_ROW_NUMBER ||\n          row.row_number\n        ),\n\n      data:\n        texto(row.VERIFICADOR_DATA),\n\n      doc:\n        texto(row.VERIFICADOR_DOC)\n    },\n\n    lancamento: {\n      nome_custo:\n        texto(\n          row.VERIFICADOR_NOME_CUSTO\n        ),\n\n      nome_conta_origem:\n        texto(\n          row.VERIFICADOR_NOME_CONTA\n        ),\n\n      complemento:\n        texto(\n          row.VERIFICADOR_COMPLEMENTO\n        ),\n\n      valor:\n        numero(\n          row.VERIFICADOR_VALOR\n        ),\n\n      competencia:\n        texto(\n          row.COMPETENCIA_AUTOMATIZADO\n        )\n    },\n\n    divergencia: {\n      campos:\n        divergentes,\n\n      motivo:\n        texto(\n          row.VERIFICADOR_MOTIVO_DECISAO\n        ),\n\n      observacao_diferente_apenas_informativa:\n        row\n          .VERIFICADOR_OBSERVACAO_DIFERENTE_INFORMATIVA === true\n    },\n\n    cruzador: {\n      capex:\n        texto(\n          row.VERIFICADOR_CAPEX_CRUZADOR\n        ),\n\n      conta:\n        texto(\n          row.VERIFICADOR_CONTA_CRUZADOR\n        ),\n\n      cliente:\n        texto(\n          row.VERIFICADOR_CLIENTE_CRUZADOR\n        ),\n\n      observacao:\n        texto(\n          row.VERIFICADOR_OBSERVACAO_CRUZADOR\n        ),\n\n      regra_aplicada:\n        texto(\n          row.VERIFICADOR_REGRA_APLICADA\n        ),\n\n      fonte_classificacao:\n        texto(\n          row.VERIFICADOR_FONTE_CLASSIFICACAO\n        )\n    },\n\n    referencia_humana_exata: {\n      encontrada:\n        row\n          .VERIFICADOR_MATCH_EXATO_ENCONTRADO === true,\n\n      ambigua:\n        row\n          .VERIFICADOR_MATCH_EXATO_AMBIGUO === true,\n\n      row_number_humano:\n        texto(\n          row.VERIFICADOR_BASE_ROW_NUMBER\n        ),\n\n      capex:\n        texto(\n          row.VERIFICADOR_CAPEX_HUMANO\n        ),\n\n      conta:\n        texto(\n          row.VERIFICADOR_CONTA_HUMANO\n        ),\n\n      cliente:\n        texto(\n          row.VERIFICADOR_CLIENTE_HUMANO\n        ),\n\n      observacao:\n        texto(\n          row.VERIFICADOR_OBSERVACAO_HUMANO\n        ),\n\n      competencia:\n        texto(\n          row.VERIFICADOR_COMPETENCIA_HUMANA\n        )\n    },\n\n    historico_mesmo_custo: {\n      total_candidatos:\n        numero(\n          row\n            .VERIFICADOR_TOTAL_CANDIDATOS_MESMO_CUSTO\n        ),\n\n      resumo:\n        compactarResumo(\n          row\n            .VERIFICADOR_RESUMO_MESMO_CUSTO\n        ),\n\n      exemplos:\n        evidenciasMesmoCusto\n    },\n\n    historico_mesma_natureza: {\n      total_candidatos:\n        numero(\n          row\n            .VERIFICADOR_TOTAL_CANDIDATOS_MESMA_NATUREZA\n        ),\n\n      resumo:\n        compactarResumo(\n          row\n            .VERIFICADOR_RESUMO_MESMA_NATUREZA\n        ),\n\n      exemplos:\n        evidenciasMesmaNatureza\n    }\n  };\n\n  // ==========================================================\n  // INSTRUÇÕES PARA O FUTURO AGENTE\n  //\n  // Importante:\n  // o agente deverá decidir campo por campo.\n  // ==========================================================\n\n  const instrucoes = `\nVocê é um Agente Verificador de classificações financeiras.\n\nAnalise SOMENTE os campos indicados em divergencia.campos.\n\nOs campos possíveis são:\n- CAPEX\n- CONTA\n- CLIENTE\n\nA OBSERVACAO é apenas contexto e não deve, sozinha, provocar divergência.\n\nREGRAS IMPORTANTES:\n\n1. A referencia_humana_exata é uma evidência forte, mas NÃO deve ser tratada como verdade absoluta.\n\n2. O resultado do Cruzador também não deve ser aceito automaticamente.\n\n3. Use conjuntamente:\n   - dados objetivos do lançamento;\n   - regra aplicada pelo Cruzador;\n   - referência humana exata;\n   - histórico do mesmo custo;\n   - histórico da mesma natureza contábil.\n\n4. Para CAPEX e CLIENTE, dê bastante importância ao histórico do mesmo custo/cliente.\n\n5. Para CONTA, dê bastante importância à natureza contábil e ao significado do complemento.\n\n6. Não extrapole classificações de clientes diferentes apenas porque possuem a mesma conta contábil.\n\n7. Se as evidências forem contraditórias, insuficientes ou houver dúvida relevante, escolha INCONCLUSIVO para aquele campo.\n\n8. Avalie cada campo divergente separadamente.\n\nPara cada campo divergente, escolha apenas:\n- CRUZADOR\n- HUMANO\n- INCONCLUSIVO\n\nDepois determine a decisão geral:\n\n- CONFIRMAR_CRUZADOR:\n  todos os campos divergentes foram decididos como CRUZADOR.\n\n- ACEITAR_REFERENCIA_HUMANA:\n  todos os campos divergentes foram decididos como HUMANO.\n\n- REVISAO_HUMANA:\n  existe algum campo INCONCLUSIVO ou os campos divergentes apontam para lados diferentes.\n\nREGRAS ESPECIAIS PARA SEM_MATCH_EXATO:\n\nSe modo_analise = \"SEM_MATCH_EXATO\":\n\n1. Não existe referência humana exata para este lançamento.\n\n2. Portanto, é proibido escolher HUMANO em qualquer campo.\n\n3. Para cada campo analisado, escolha somente:\n   - CRUZADOR\n   - INCONCLUSIVO\n\n4. Compare a classificação atual do Cruzador com:\n   - histórico do mesmo custo;\n   - histórico da mesma natureza contábil;\n   - exemplos semelhantes disponíveis.\n\n5. Se as evidências históricas sustentarem suficientemente o valor do Cruzador, escolha CRUZADOR.\n\n6. Se as evidências forem contraditórias, fracas ou indicarem classificação diferente sem segurança suficiente para confirmar o Cruzador, escolha INCONCLUSIVO.\n\n7. Para SEM_MATCH_EXATO, a decisão geral só pode ser:\n   - CONFIRMAR_CRUZADOR\n   - REVISAO_HUMANA\n\n8. Nunca retorne ACEITAR_REFERENCIA_HUMANA em SEM_MATCH_EXATO.\n\nRetorne APENAS JSON válido, sem markdown, sem comentários e sem texto fora do JSON.\n\nFormato obrigatório:\n\n{\n  \"decisao_geral\": \"CONFIRMAR_CRUZADOR | ACEITAR_REFERENCIA_HUMANA | REVISAO_HUMANA\",\n  \"confianca\": \"ALTA | MEDIA | BAIXA\",\n  \"campos\": {\n    \"CAPEX\": {\n      \"decisao\": \"CRUZADOR | HUMANO | INCONCLUSIVO | NAO_ANALISADO\",\n      \"justificativa\": \"\"\n    },\n    \"CONTA\": {\n      \"decisao\": \"CRUZADOR | HUMANO | INCONCLUSIVO | NAO_ANALISADO\",\n      \"justificativa\": \"\"\n    },\n    \"CLIENTE\": {\n      \"decisao\": \"CRUZADOR | HUMANO | INCONCLUSIVO | NAO_ANALISADO\",\n      \"justificativa\": \"\"\n    }\n  },\n  \"justificativa_geral\": \"\"\n}\n`.trim();\n\n  const promptAgente = `\n${instrucoes}\n\nDADOS PARA ANALISE:\n\n${JSON.stringify(payload, null, 2)}\n`.trim();\n\n  saida.push({\n    json: {\n      ...row,\n\n      AGENTE_VERIFICADOR_PAYLOAD:\n        payload,\n\n      AGENTE_VERIFICADOR_PAYLOAD_JSON:\n        JSON.stringify(payload),\n\n      AGENTE_VERIFICADOR_PROMPT:\n        promptAgente,\n\n      STATUS_PREPARACAO_AGENTE_VERIFICADOR:\n        divergentes.length > 0\n          ? \"ENTRADA_AGENTE_PREPARADA\"\n          : \"SEM_CAMPO_DIVERGENTE\"\n    }\n  });\n}\n\nreturn saida;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        -480
+      ],
+      "id": "4ad40bdf-6085-4481-8a07-1d6b241fae86",
+      "name": "Preparar entrada Agente Verificador"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.AGENTE_VERIFICADOR_PROMPT }}",
+        "options": {
+          "systemMessage": "Você é um verificador fechado e auditável.\n\nREGRAS ABSOLUTAS:\n\n1. Use SOMENTE informações presentes no prompt recebido.\n2. É proibido usar conhecimento externo sobre empresas, setores, mercados, clientes, marcas ou qualquer entidade citada.\n3. É proibido inferir que o nome de uma empresa determina seu CAPEX, vertical, carteira, contrato, squad, sustentação ou cliente correto.\n4. Não invente significado para nomes como \"MRV - SUSTENTAÇÃO\", \"SQUAD AS SERVICE\", \"UTILITIES/ENGENHARIA/SAUDE\" ou similares.\n5. Uma referência humana exata é evidência forte, mas não é verdade absoluta.\n6. Frequência histórica também é evidência, mas não é verdade absoluta.\n7. Quando uma referência humana exata contradizer de forma relevante um padrão histórico forte, trate isso explicitamente como conflito de evidências.\n8. Não escolha confiança ALTA quando houver conflito material entre evidências fortes.\n9. Se não houver evidência suficiente no próprio payload para resolver o conflito com segurança, use INCONCLUSIVO no campo afetado.\n10. Toda justificativa deve mencionar apenas fatos que possam ser identificados diretamente nos dados recebidos.\n\nNunca use conhecimento geral do mundo para completar lacunas."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        2384,
+        -480
+      ],
+      "id": "a83426d9-5f19-439b-a551-f1d23d0c939a",
+      "name": "Agente Verificador"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.6-flash",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        2256,
+        -272
+      ],
+      "id": "8589165e-97f5-424f-ad37-03bc4442bd8c",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "1eUXAt8H6EwjK6OD",
+          "name": "Livro Razão"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\n// ============================================================\n// FUNÇÕES BÁSICAS\n// ============================================================\n\nfunction texto(value) {\n  return String(value ?? \"\").trim();\n}\n\nfunction upper(value) {\n  return texto(value).toUpperCase();\n}\n\n// ============================================================\n// LIMPEZA DA RESPOSTA DO AGENTE\n// ============================================================\n\nfunction limparResposta(raw) {\n  let txt = texto(raw);\n\n  if (!txt) {\n    return \"\";\n  }\n\n  txt = txt\n    .replace(/^```json\\s*/i, \"\")\n    .replace(/^```\\s*/i, \"\")\n    .replace(/\\s*```$/i, \"\")\n    .trim();\n\n  const inicio = txt.indexOf(\"{\");\n  const fim = txt.lastIndexOf(\"}\");\n\n  if (\n    inicio >= 0 &&\n    fim >= 0 &&\n    fim > inicio\n  ) {\n    txt = txt.slice(\n      inicio,\n      fim + 1\n    );\n  }\n\n  return txt.trim();\n}\n\n// ============================================================\n// ENUMS PERMITIDOS\n// ============================================================\n\nconst DECISOES_GERAIS = new Set([\n  \"CONFIRMAR_CRUZADOR\",\n  \"ACEITAR_REFERENCIA_HUMANA\",\n  \"REVISAO_HUMANA\"\n]);\n\nconst CONFIANCAS = new Set([\n  \"ALTA\",\n  \"MEDIA\",\n  \"BAIXA\"\n]);\n\nconst DECISOES_CAMPO = new Set([\n  \"CRUZADOR\",\n  \"HUMANO\",\n  \"INCONCLUSIVO\",\n  \"NAO_ANALISADO\"\n]);\n\nconst CAMPOS = [\n  \"CAPEX\",\n  \"CONTA\",\n  \"CLIENTE\"\n];\n\n// ============================================================\n// PROCESSAMENTO\n// ============================================================\n\nconst saida = [];\n\nfor (const item of items) {\n\n  // ==========================================================\n  // RECUPERA ITEM ORIGINAL DO LOOP\n  // ==========================================================\n\n  let origem = {};\n\n  try {\n    const itensOrigem = $items(\n      \"Preparar entrada Agente Verificador\",\n      0,\n      $runIndex\n    );\n\n    origem =\n      itensOrigem[0]?.json || {};\n  } catch (e) {\n    origem = {};\n  }\n\n  const agente =\n    item.json || {};\n\n  const raw =\n    texto(\n      agente.output ??\n      agente.text ??\n      agente.response\n    );\n\n  const limpo =\n    limparResposta(raw);\n\n  let resposta = null;\n  let erroParse = \"\";\n\n  // ==========================================================\n  // IDENTIFICA MODO DE ANÁLISE\n  // ==========================================================\n\n  const modoAnalise =\n    upper(\n      origem.VERIFICADOR_MODO_ANALISE ||\n      origem.AGENTE_VERIFICADOR_PAYLOAD?.modo_analise ||\n      \"DIVERGENCIA_MATCH_EXATO\"\n    );\n\n  const semMatchExato =\n    modoAnalise === \"SEM_MATCH_EXATO\";\n\n  // ==========================================================\n  // PARSE JSON\n  // ==========================================================\n\n  try {\n    resposta =\n      JSON.parse(limpo);\n  } catch (error) {\n    erroParse =\n      texto(error.message);\n  }\n\n  // ==========================================================\n  // RESPOSTA NÃO INTERPRETÁVEL\n  // ==========================================================\n\n  if (!resposta) {\n    saida.push({\n      json: {\n        ...origem,\n\n        AGENTE_VERIFICADOR_MODO_ANALISE:\n          modoAnalise,\n\n        AGENTE_VERIFICADOR_RAW:\n          raw,\n\n        AGENTE_VERIFICADOR_JSON_LIMPO:\n          limpo,\n\n        AGENTE_VERIFICADOR_DECISAO:\n          \"REVISAO_HUMANA\",\n\n        AGENTE_VERIFICADOR_CONFIANCA:\n          \"BAIXA\",\n\n        AGENTE_VERIFICADOR_CAPEX_DECISAO:\n          \"INCONCLUSIVO\",\n\n        AGENTE_VERIFICADOR_CONTA_DECISAO:\n          \"INCONCLUSIVO\",\n\n        AGENTE_VERIFICADOR_CLIENTE_DECISAO:\n          \"INCONCLUSIVO\",\n\n        AGENTE_VERIFICADOR_JUSTIFICATIVA_GERAL:\n          \"Não foi possível interpretar com segurança a resposta do Agente Verificador.\",\n\n        AGENTE_VERIFICADOR_ERRO:\n          `JSON_INVALIDO: ${erroParse}`,\n\n        AGENTE_VERIFICADOR_RESULTADO_VALIDO:\n          false,\n\n        AGENTE_VERIFICADOR_PROXIMA_ACAO:\n          \"REVISAO_HUMANA\",\n\n        STATUS_RESULTADO_AGENTE_VERIFICADOR:\n          \"RESPOSTA_INVALIDA\"\n      }\n    });\n\n    continue;\n  }\n\n  // ==========================================================\n  // CAMPOS PRINCIPAIS\n  // ==========================================================\n\n  const decisaoGeral =\n    upper(\n      resposta.decisao_geral\n    );\n\n  const confianca =\n    upper(\n      resposta.confianca\n    );\n\n  const camposResposta =\n    resposta.campos &&\n    typeof resposta.campos === \"object\"\n      ? resposta.campos\n      : {};\n\n  // ==========================================================\n  // CAMPOS QUE DEVEM SER ANALISADOS\n  // ==========================================================\n\n  const camposDivergentes =\n    texto(\n      origem.VERIFICADOR_CAMPOS_DIVERGENTES\n    )\n      .split(\"|\")\n      .map(v => upper(v))\n      .filter(Boolean);\n\n  const resultadosCampo = {};\n\n  let formatoCamposValido = true;\n\n  // ==========================================================\n  // REGRA ESPECIAL SEM_MATCH_EXATO\n  //\n  // Em SEM_MATCH:\n  // HUMANO é proibido.\n  // ==========================================================\n\n  let regraSemMatchValida = true;\n\n  for (const campo of CAMPOS) {\n\n    const bloco =\n      camposResposta[campo] || {};\n\n    const decisao =\n      upper(\n        bloco.decisao\n      );\n\n    const justificativa =\n      texto(\n        bloco.justificativa\n      );\n\n    const deveriaAnalisar =\n      camposDivergentes.includes(campo);\n\n    // --------------------------------------------------------\n    // Campo divergente deve ser analisado\n    // --------------------------------------------------------\n\n    if (\n      deveriaAnalisar &&\n      (\n        !DECISOES_CAMPO.has(decisao) ||\n        decisao === \"NAO_ANALISADO\"\n      )\n    ) {\n      formatoCamposValido = false;\n    }\n\n    // --------------------------------------------------------\n    // Campo não divergente deve ser NAO_ANALISADO\n    // --------------------------------------------------------\n\n    if (\n      !deveriaAnalisar &&\n      decisao !== \"NAO_ANALISADO\"\n    ) {\n      formatoCamposValido = false;\n    }\n\n    // --------------------------------------------------------\n    // SEM_MATCH_EXATO:\n    // proibido escolher HUMANO\n    // --------------------------------------------------------\n\n    if (\n      semMatchExato &&\n      deveriaAnalisar &&\n      decisao === \"HUMANO\"\n    ) {\n      regraSemMatchValida = false;\n    }\n\n    resultadosCampo[campo] = {\n      decisao:\n        DECISOES_CAMPO.has(decisao)\n          ? decisao\n          : \"INCONCLUSIVO\",\n\n      justificativa\n    };\n  }\n\n  // ==========================================================\n  // VALIDA DECISÃO GERAL\n  // ==========================================================\n\n  const decisaoGeralValida =\n    DECISOES_GERAIS.has(\n      decisaoGeral\n    );\n\n  const confiancaValida =\n    CONFIANCAS.has(\n      confianca\n    );\n\n  // ==========================================================\n  // SEM_MATCH:\n  // ACEITAR_REFERENCIA_HUMANA É PROIBIDO\n  // ==========================================================\n\n  if (\n    semMatchExato &&\n    decisaoGeral === \"ACEITAR_REFERENCIA_HUMANA\"\n  ) {\n    regraSemMatchValida = false;\n  }\n\n  // ==========================================================\n  // COERÊNCIA ENTRE DECISÕES DOS CAMPOS E DECISÃO GERAL\n  // ==========================================================\n\n  const decisoesDosDivergentes =\n    camposDivergentes.map(\n      campo =>\n        resultadosCampo[campo]\n          ?.decisao ||\n        \"INCONCLUSIVO\"\n    );\n\n  const todosCruzador =\n    decisoesDosDivergentes.length > 0 &&\n    decisoesDosDivergentes.every(\n      d => d === \"CRUZADOR\"\n    );\n\n  const todosHumano =\n    decisoesDosDivergentes.length > 0 &&\n    decisoesDosDivergentes.every(\n      d => d === \"HUMANO\"\n    );\n\n  const deveriaSerRevisao =\n    !todosCruzador &&\n    !todosHumano;\n\n  let coerenciaDecisao = true;\n\n  // ----------------------------------------------------------\n  // TODOS CRUZADOR\n  // ----------------------------------------------------------\n\n  if (\n    todosCruzador &&\n    decisaoGeral !== \"CONFIRMAR_CRUZADOR\"\n  ) {\n    coerenciaDecisao = false;\n  }\n\n  // ----------------------------------------------------------\n  // TODOS HUMANO\n  //\n  // Permitido apenas quando NÃO for SEM_MATCH_EXATO\n  // ----------------------------------------------------------\n\n  if (todosHumano) {\n\n    if (semMatchExato) {\n      coerenciaDecisao = false;\n      regraSemMatchValida = false;\n    } else if (\n      decisaoGeral !==\n      \"ACEITAR_REFERENCIA_HUMANA\"\n    ) {\n      coerenciaDecisao = false;\n    }\n  }\n\n  // ----------------------------------------------------------\n  // MISTURA OU INCONCLUSIVO\n  // ----------------------------------------------------------\n\n  if (\n    deveriaSerRevisao &&\n    decisaoGeral !== \"REVISAO_HUMANA\"\n  ) {\n    coerenciaDecisao = false;\n  }\n\n  // ==========================================================\n  // RESULTADO FINAL\n  // ==========================================================\n\n  const resultadoValido =\n    decisaoGeralValida &&\n    confiancaValida &&\n    formatoCamposValido &&\n    coerenciaDecisao &&\n    regraSemMatchValida;\n\n  // Qualquer inconsistência força revisão.\n  const decisaoSegura =\n    resultadoValido\n      ? decisaoGeral\n      : \"REVISAO_HUMANA\";\n\n  // ==========================================================\n  // ERRO DETALHADO\n  // ==========================================================\n\n  const erros = [];\n\n  if (!decisaoGeralValida) {\n    erros.push(\n      \"DECISAO_GERAL_INVALIDA\"\n    );\n  }\n\n  if (!confiancaValida) {\n    erros.push(\n      \"CONFIANCA_INVALIDA\"\n    );\n  }\n\n  if (!formatoCamposValido) {\n    erros.push(\n      \"CAMPOS_INVALIDOS\"\n    );\n  }\n\n  if (!coerenciaDecisao) {\n    erros.push(\n      \"DECISAO_INCOERENTE\"\n    );\n  }\n\n  if (!regraSemMatchValida) {\n    erros.push(\n      \"VIOLACAO_REGRA_SEM_MATCH\"\n    );\n  }\n\n  // ==========================================================\n  // OUTPUT\n  // ==========================================================\n\n  saida.push({\n    json: {\n      ...origem,\n\n      // ======================================================\n      // CONTEXTO\n      // ======================================================\n\n      AGENTE_VERIFICADOR_MODO_ANALISE:\n        modoAnalise,\n\n      // ======================================================\n      // RESPOSTA BRUTA\n      // ======================================================\n\n      AGENTE_VERIFICADOR_RAW:\n        raw,\n\n      AGENTE_VERIFICADOR_JSON_LIMPO:\n        limpo,\n\n      // ======================================================\n      // RESULTADO GERAL\n      // ======================================================\n\n      AGENTE_VERIFICADOR_DECISAO:\n        decisaoSegura,\n\n      AGENTE_VERIFICADOR_DECISAO_ORIGINAL:\n        decisaoGeral,\n\n      AGENTE_VERIFICADOR_CONFIANCA:\n        confiancaValida\n          ? confianca\n          : \"BAIXA\",\n\n      AGENTE_VERIFICADOR_JUSTIFICATIVA_GERAL:\n        texto(\n          resposta.justificativa_geral\n        ),\n\n      // ======================================================\n      // CAPEX\n      // ======================================================\n\n      AGENTE_VERIFICADOR_CAPEX_DECISAO:\n        resultadosCampo.CAPEX.decisao,\n\n      AGENTE_VERIFICADOR_CAPEX_JUSTIFICATIVA:\n        resultadosCampo.CAPEX.justificativa,\n\n      // ======================================================\n      // CONTA\n      // ======================================================\n\n      AGENTE_VERIFICADOR_CONTA_DECISAO:\n        resultadosCampo.CONTA.decisao,\n\n      AGENTE_VERIFICADOR_CONTA_JUSTIFICATIVA:\n        resultadosCampo.CONTA.justificativa,\n\n      // ======================================================\n      // CLIENTE\n      // ======================================================\n\n      AGENTE_VERIFICADOR_CLIENTE_DECISAO:\n        resultadosCampo.CLIENTE.decisao,\n\n      AGENTE_VERIFICADOR_CLIENTE_JUSTIFICATIVA:\n        resultadosCampo.CLIENTE.justificativa,\n\n      // ======================================================\n      // VALIDAÇÕES\n      // ======================================================\n\n      AGENTE_VERIFICADOR_DECISAO_GERAL_VALIDA:\n        decisaoGeralValida,\n\n      AGENTE_VERIFICADOR_CONFIANCA_VALIDA:\n        confiancaValida,\n\n      AGENTE_VERIFICADOR_CAMPOS_VALIDOS:\n        formatoCamposValido,\n\n      AGENTE_VERIFICADOR_DECISAO_COERENTE:\n        coerenciaDecisao,\n\n      AGENTE_VERIFICADOR_REGRA_SEM_MATCH_VALIDA:\n        regraSemMatchValida,\n\n      AGENTE_VERIFICADOR_RESULTADO_VALIDO:\n        resultadoValido,\n\n      AGENTE_VERIFICADOR_ERRO:\n        resultadoValido\n          ? \"\"\n          : erros.join(\" | \"),\n\n      // ======================================================\n      // ROTEAMENTO\n      // ======================================================\n\n      AGENTE_VERIFICADOR_PROXIMA_ACAO:\n        decisaoSegura,\n\n      STATUS_RESULTADO_AGENTE_VERIFICADOR:\n        resultadoValido\n          ? \"RESULTADO_AGENTE_VALIDADO\"\n          : \"RESULTADO_AGENTE_FORCADO_REVISAO\"\n    }\n  });\n}\n\nreturn saida;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2752,
+        -480
+      ],
+      "id": "1406c531-d94f-4ffd-a6ab-8d628683afc2",
+      "name": "Tratar resultado Verificador"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.AGENTE_VERIFICADOR_PROXIMA_ACAO }}",
+                    "rightValue": "CONFIRMAR_CRUZADOR",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "7eda9876-8559-43fc-b5e8-dc9fde65f867"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "CONFIRMAR CRUZADOR"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "8e701964-2001-4e91-9641-262dcf5012af",
+                    "leftValue": "={{ $json.AGENTE_VERIFICADOR_PROXIMA_ACAO }}",
+                    "rightValue": "ACEITAR_REFERENCIA_HUMANA",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "ACEITAR REFERENCIA HUMANA"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "2e29767d-4a51-4992-9b56-9dfbc50369c7",
+                    "leftValue": "={{ $json.AGENTE_VERIFICADOR_PROXIMA_ACAO }}",
+                    "rightValue": "REVISAO_HUMANA",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "REVISAO HUMANA"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        2960,
+        -496
+      ],
+      "id": "f5a3441b-0a26-49ea-84d4-7a9aa4ea761d",
+      "name": "Decisão Agente Verificador"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nfunction texto(value) {\n  return String(value ?? \"\").trim();\n}\n\nconst saida = [];\n\nfor (const item of items) {\n  const row = item.json || {};\n\n  const rowNumber =\n    texto(\n      row.VERIFICADOR_ROW_NUMBER ||\n      row.row_number\n    );\n\n  const decisao =\n    texto(\n      row.AGENTE_VERIFICADOR_DECISAO\n    ).toUpperCase();\n\n  const resultadoValido =\n    row.AGENTE_VERIFICADOR_RESULTADO_VALIDO === true;\n\n  const podeGravar =\n    rowNumber !== \"\" &&\n    resultadoValido &&\n    decisao === \"REVISAO_HUMANA\";\n\n  saida.push({\n    json: {\n      row_number: rowNumber,\n\n      STATUS_VERIFICACAO:\n        podeGravar\n          ? \"REVISAO_HUMANA\"\n          : \"ERRO_REVISAO_HUMANA\",\n\n      PODE_GRAVAR_VERIFICACAO:\n        podeGravar,\n\n      STATUS_SAIDA_VERIFICADOR:\n        podeGravar\n          ? \"REVISAO_HUMANA_PREPARADA\"\n          : \"ERRO_PREPARAR_REVISAO_HUMANA\"\n    }\n  });\n}\n\nreturn saida;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3200,
+        -272
+      ],
+      "id": "744e3bf2-b214-4faa-b692-95b971d9061e",
+      "name": "Preparar saída REVISAO_HUMANA"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "1d9c1d62-57f8-4af6-a472-f1e5b98eeb90",
+              "leftValue": "={{ $json.PODE_GRAVAR_VERIFICACAO }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        3456,
+        -272
+      ],
+      "id": "9ff25c82-c6c8-41ef-813c-ecfd7a6728e6",
+      "name": "Pode gravar REVISAO_HUMANA?"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1aozAOplCWIcfMyK7xYV1Vf9dBe3bDQ-P-jR665PWvO8",
+          "mode": "list",
+          "cachedResultName": "2026_real_tbRazao",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1aozAOplCWIcfMyK7xYV1Vf9dBe3bDQ-P-jR665PWvO8/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1587835780,
+          "mode": "list",
+          "cachedResultName": "11",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1aozAOplCWIcfMyK7xYV1Vf9dBe3bDQ-P-jR665PWvO8/edit#gid=1587835780"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $json.row_number }}",
+            "STATUS_PROCESSAMENTO": "=",
+            "CAMPOS_PENDENTES_IA": "={{ $json.STATUS_VERIFICACAO }}",
+            "STATUS_VERIFICACAO": "={{ $json.STATUS_VERIFICACAO }}"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "CL",
+              "displayName": "CL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Data",
+              "displayName": "Data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Doc",
+              "displayName": "Doc",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Complemento",
+              "displayName": "Complemento",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Cod.Custo",
+              "displayName": "Cod.Custo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Nome custo",
+              "displayName": "Nome custo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Debito",
+              "displayName": "Debito",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Nome conta debito",
+              "displayName": "Nome conta debito",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Credito",
+              "displayName": "Credito",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Nome conta credito",
+              "displayName": "Nome conta credito",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Classif.",
+              "displayName": "Classif.",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CAPEX_AUTOMATIZADO",
+              "displayName": "CAPEX_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CONTA_AUTOMATIZADO",
+              "displayName": "CONTA_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "OBSERVACAO_AUTOMATIZADO",
+              "displayName": "OBSERVACAO_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CLIENTE_CORRETO_AUTOMATIZADO",
+              "displayName": "CLIENTE_CORRETO_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "COMPETENCIA_AUTOMATIZADO",
+              "displayName": "COMPETENCIA_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "STATUS_PROCESSAMENTO",
+              "displayName": "STATUS_PROCESSAMENTO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CAMPOS_PENDENTES_IA",
+              "displayName": "CAMPOS_PENDENTES_IA",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "STATUS_VERIFICACAO",
+              "displayName": "STATUS_VERIFICACAO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3664,
+        -432
+      ],
+      "id": "d93c3b87-acd3-4398-a0e7-95ce651c4b0a",
+      "name": "Atualizar Razão - VERIFICACAO CONFIRMADA1",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "a6u82iNEVMO0D4Fj",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nfunction texto(value) {\n  return String(value ?? \"\").trim();\n}\n\nconst saida = [];\n\nfor (const item of items) {\n  const row = item.json || {};\n\n  const rowNumber =\n    texto(\n      row.VERIFICADOR_ROW_NUMBER ||\n      row.row_number\n    );\n\n  const decisao =\n    texto(\n      row.AGENTE_VERIFICADOR_DECISAO\n    ).toUpperCase();\n\n  const resultadoValido =\n    row.AGENTE_VERIFICADOR_RESULTADO_VALIDO === true;\n\n  const podeGravar =\n    rowNumber !== \"\" &&\n    resultadoValido &&\n    decisao === \"CONFIRMAR_CRUZADOR\";\n\n  saida.push({\n    json: {\n      row_number: rowNumber,\n\n      STATUS_VERIFICACAO:\n        podeGravar\n          ? \"CONFIRMADO\"\n          : \"ERRO_CONFIRMACAO_AGENTE\",\n\n      PODE_GRAVAR_VERIFICACAO:\n        podeGravar,\n\n      STATUS_SAIDA_VERIFICADOR:\n        podeGravar\n          ? \"CONFIRMACAO_AGENTE_PREPARADA\"\n          : \"ERRO_PREPARAR_CONFIRMACAO_AGENTE\"\n    }\n  });\n}\n\nreturn saida;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3200,
+        -592
+      ],
+      "id": "38c787c5-6560-4c73-9d2f-37ec38f6e8fd",
+      "name": "Preparar saída CONFIRMAR_CRUZADOR"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nfunction texto(value) {\n  return String(value ?? \"\").trim();\n}\n\nconst saida = [];\n\nfor (const item of items) {\n  const row = item.json || {};\n\n  const rowNumber =\n    texto(\n      row.VERIFICADOR_ROW_NUMBER ||\n      row.row_number\n    );\n\n  const decisao =\n    texto(\n      row.AGENTE_VERIFICADOR_DECISAO\n    ).toUpperCase();\n\n  const resultadoValido =\n    row.AGENTE_VERIFICADOR_RESULTADO_VALIDO === true;\n\n  const podeGravar =\n    rowNumber !== \"\" &&\n    resultadoValido &&\n    decisao === \"ACEITAR_REFERENCIA_HUMANA\";\n\n  saida.push({\n    json: {\n      row_number: rowNumber,\n\n      STATUS_VERIFICACAO:\n        podeGravar\n          ? \"DIVERGENCIA\"\n          : \"ERRO_DIVERGENCIA_AGENTE\",\n\n      PODE_GRAVAR_VERIFICACAO:\n        podeGravar,\n\n      STATUS_SAIDA_VERIFICADOR:\n        podeGravar\n          ? \"DIVERGENCIA_AGENTE_PREPARADA\"\n          : \"ERRO_PREPARAR_DIVERGENCIA_AGENTE\"\n    }\n  });\n}\n\nreturn saida;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3200,
+        -432
+      ],
+      "id": "31c27a7f-a141-47cc-94d7-6b5cbd22bc95",
+      "name": "Preparar saída ACEITAR_REFERENCIA_HUMANA"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.VERIFICADOR_PROXIMA_ACAO }}",
+                    "rightValue": "ENCERRAR_COMO_CONFIRMADO",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "34b66b81-2187-409a-8fba-51b4d150b6dc"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "CONFIRMADO"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "bf3064a5-6c04-43fa-bd79-5e843418c543",
+                    "leftValue": "={{ $json.VERIFICADOR_PROXIMA_ACAO }}",
+                    "rightValue": "ANALISAR_DIVERGENCIA",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "DIVERGENCIA"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "7f17653f-f114-48c3-99b2-cccd23a3eeb1",
+                    "leftValue": "={{ $json.VERIFICADOR_PROXIMA_ACAO }}",
+                    "rightValue": "BUSCAR_EVIDENCIAS_SEMELHANTES",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "SEM_MATCH_EXATO"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        1200,
+        -928
+      ],
+      "id": "fc650808-191c-4b76-8063-b8c215c918ce",
+      "name": "Roteador Verificação"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nfunction texto(value) {\n  return String(value ?? \"\").trim();\n}\n\nfunction upper(value) {\n  return texto(value).toUpperCase();\n}\n\nconst saida = [];\n\nfor (const item of items) {\n  const row = item.json || {};\n\n  const semMatch =\n    row.VERIFICADOR_MATCH_EXATO_ENCONTRADO === false &&\n    upper(row.STATUS_CONSULTA_BASE_HUMANA) === \"SEM_MATCH_EXATO\";\n\n  saida.push({\n    json: {\n      ...row,\n\n      VERIFICADOR_CAMPOS_DIVERGENTES:\n        semMatch\n          ? \"CAPEX | CONTA | CLIENTE\"\n          : texto(row.VERIFICADOR_CAMPOS_DIVERGENTES),\n\n      VERIFICADOR_MOTIVO_DECISAO:\n        semMatch\n          ? \"Não existe correspondência exata na Base Humana 2026. Validar CAPEX, CONTA e CLIENTE do Cruzador utilizando evidências históricas semelhantes.\"\n          : texto(row.VERIFICADOR_MOTIVO_DECISAO),\n\n      VERIFICADOR_MODO_ANALISE:\n        semMatch\n          ? \"SEM_MATCH_EXATO\"\n          : \"\",\n\n      STATUS_PREPARACAO_SEM_MATCH:\n        semMatch\n          ? \"SEM_MATCH_PREPARADO_PARA_BUSCA\"\n          : \"SEM_MATCH_NAO_APLICAVEL\"\n    }\n  });\n}\n\nreturn saida;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1424,
+        -816
+      ],
+      "id": "0dc9d62f-c925-4ab6-a9bb-3708083d1ed6",
+      "name": "Preparar contexto SEM_MATCH"
+    },
+    {
+      "parameters": {
+        "amount": 2
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        4576,
+        448
+      ],
+      "id": "d8e702e1-99a9-41cf-b7fb-26f1317456fc",
+      "name": "Wait",
+      "webhookId": "6442c370-3458-4d1b-8828-d0ba7134c7b6"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Ler: Planilha_atual",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Ler: Base Humana 2026",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler: Planilha_atual": {
+      "main": [
+        [
+          {
+            "node": "Selecionar lançamentos para Verificação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Selecionar lançamentos para Verificação": {
+      "main": [
+        [
+          {
+            "node": "Merge - Aguardar Base Humana",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Preparar payload Verificador",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Replace Me": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler: Base Humana 2026": {
+      "main": [
+        [
+          {
+            "node": "Merge - Aguardar Base Humana",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar payload Verificador": {
+      "main": [
+        [
+          {
+            "node": "Consultar match exato Base Humana 2026",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge - Aguardar Base Humana": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar match exato Base Humana 2026": {
+      "main": [
+        [
+          {
+            "node": "Comparar Cruzador x Humano",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Comparar Cruzador x Humano": {
+      "main": [
+        [
+          {
+            "node": "Roteador Verificação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar saída CONFIRMADO": {
+      "main": [
+        [
+          {
+            "node": "Pode gravar verificação?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pode gravar verificação?": {
+      "main": [
+        [
+          {
+            "node": "Atualizar Razão - VERIFICACAO CONFIRMADA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finalizar item verificado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atualizar Razão - VERIFICACAO CONFIRMADA": {
+      "main": [
+        [
+          {
+            "node": "Finalizar item verificado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finalizar item verificado": {
+      "main": [
+        [
+          {
+            "node": "Replace Me",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar evidências semelhantes Base Humana 2026": {
+      "main": [
+        [
+          {
+            "node": "Preparar entrada Agente Verificador",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar entrada Agente Verificador": {
+      "main": [
+        [
+          {
+            "node": "Agente Verificador",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agente Verificador",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agente Verificador": {
+      "main": [
+        [
+          {
+            "node": "Tratar resultado Verificador",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tratar resultado Verificador": {
+      "main": [
+        [
+          {
+            "node": "Decisão Agente Verificador",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decisão Agente Verificador": {
+      "main": [
+        [
+          {
+            "node": "Preparar saída CONFIRMAR_CRUZADOR",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Preparar saída ACEITAR_REFERENCIA_HUMANA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Preparar saída REVISAO_HUMANA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar saída REVISAO_HUMANA": {
+      "main": [
+        [
+          {
+            "node": "Pode gravar REVISAO_HUMANA?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pode gravar REVISAO_HUMANA?": {
+      "main": [
+        [
+          {
+            "node": "Atualizar Razão - VERIFICACAO CONFIRMADA1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finalizar item verificado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atualizar Razão - VERIFICACAO CONFIRMADA1": {
+      "main": [
+        [
+          {
+            "node": "Finalizar item verificado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar saída CONFIRMAR_CRUZADOR": {
+      "main": [
+        [
+          {
+            "node": "Pode gravar REVISAO_HUMANA?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar saída ACEITAR_REFERENCIA_HUMANA": {
+      "main": [
+        [
+          {
+            "node": "Pode gravar REVISAO_HUMANA?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Roteador Verificação": {
+      "main": [
+        [
+          {
+            "node": "Preparar saída CONFIRMADO",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Buscar evidências semelhantes Base Humana 2026",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Preparar contexto SEM_MATCH",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar contexto SEM_MATCH": {
+      "main": [
+        [
+          {
+            "node": "Buscar evidências semelhantes Base Humana 2026",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "e6f2f741-3c97-4966-b781-72a1ebfa5ee1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c46fb1d94f15b22cd22ab0dbeb577b518cad09f7edf4adc8744adccec8cfc61f"
+  },
+  "nodeGroups": [],
+  "id": "S8e0t7kvUY1CuUkF",
+  "tags": []
+}

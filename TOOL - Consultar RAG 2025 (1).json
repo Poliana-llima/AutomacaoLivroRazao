@@ -1,0 +1,571 @@
+{
+  "name": "TOOL - Consultar RAG 2025",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nfunction removeAccents(value = \"\") {\n  return String(value ?? \"\")\n    .normalize(\"NFD\")\n    .replace(/[\\u0300-\\u036f]/g, \"\");\n}\n\nfunction normText(value = \"\") {\n  return removeAccents(value)\n    .toUpperCase()\n    .replace(/[.,;:()[\\]{}\"']/g, \" \")\n    .replace(/\\//g, \" \")\n    .replace(/-/g, \" \")\n    .replace(/\\s+/g, \" \")\n    .trim();\n}\n\nreturn items.map(item => {\n  const row = item.json || {};\n\n  const nomeCusto = String(row.nome_custo ?? \"\").trim();\n  const nomeConta = String(row.nome_conta ?? \"\").trim();\n  const tema = String(row.tema ?? \"\").trim();\n  const fingerprint = String(row.fingerprint ?? \"\").trim();\n\n  return {\n    json: {\n      nome_custo: nomeCusto,\n      nome_conta: nomeConta,\n      tema: tema,\n      fingerprint: fingerprint,\n\n      nome_custo_norm: normText(nomeCusto),\n      nome_conta_norm: normText(nomeConta),\n      tema_norm: normText(tema),\n      fingerprint_norm: normText(fingerprint),\n\n      status_consulta_rag: \"PARAMETROS_PREPARADOS\"\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        304,
+        96
+      ],
+      "id": "a089264c-00f5-4184-8401-233040023ba3",
+      "name": "Preparar parâmetros consulta RAG"
+    },
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "nome_custo"
+            },
+            {
+              "name": "nome_conta"
+            },
+            {
+              "name": "tema"
+            },
+            {
+              "name": "fingerprint"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        96,
+        96
+      ],
+      "id": "f269d178-bec1-46db-b277-39af2c7c7afd",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1tmu3ZKm0JyOvtSUOBUYeozRidZXmBeygRz60lDCpPH0",
+          "mode": "list",
+          "cachedResultName": "Teste_razao",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1tmu3ZKm0JyOvtSUOBUYeozRidZXmBeygRz60lDCpPH0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 237250318,
+          "mode": "list",
+          "cachedResultName": "tbRAG_2025",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1tmu3ZKm0JyOvtSUOBUYeozRidZXmBeygRz60lDCpPH0/edit#gid=237250318"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "FINGERPRINT_RAG",
+              "lookupValue": "={{ $json.fingerprint_norm }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        512,
+        96
+      ],
+      "id": "d3ddb0c2-a1e0-4d3a-aee9-8f705ccfa154",
+      "name": "Buscar RAG por fingerprint",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "a6u82iNEVMO0D4Fj",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "b8befed0-2fba-44f0-9c7b-b06ad00975aa",
+              "leftValue": "={{ $json.FINGERPRINT_RAG }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        720,
+        96
+      ],
+      "id": "5dcc3312-aad2-44b5-9fd1-5f83aa169818",
+      "name": "Fingerprint encontrado?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all()\n  .map(item => item.json || {})\n  .filter(row => String(row.FINGERPRINT_RAG || \"\").trim() !== \"\");\n\nfunction texto(value) {\n  return String(value ?? \"\").trim();\n}\n\n// ============================================================\n// SEM RESULTADOS\n// ============================================================\nif (!rows.length) {\n  return [{\n    json: {\n      status_rag: \"SEM_EVIDENCIA_FINGERPRINT\",\n      tipo_busca: \"FINGERPRINT_EXATO\",\n      total_encontrado: 0,\n      total_classificacoes_distintas: 0,\n      consenso_percentual: 0,\n      empate_topo: false,\n      classificacao_dominante: null,\n      classificacoes_encontradas: [],\n      observacoes_encontradas: [],\n      exemplos: []\n    }\n  }];\n}\n\n// ============================================================\n// AGRUPAR CLASSIFICAÇÃO\n// CAPEX + CONTA + CLIENTE\n// ============================================================\nconst grupos = new Map();\n\nfor (const row of rows) {\n  const capex = texto(row.CAPEX_CORRETO);\n  const conta = texto(row.CONTA_CORRETA);\n  const cliente = texto(row.CLIENTE_CORRETO);\n\n  const chave = [\n    capex.toUpperCase(),\n    conta.toUpperCase(),\n    cliente.toUpperCase()\n  ].join(\"|||\");\n\n  if (!grupos.has(chave)) {\n    grupos.set(chave, {\n      capex,\n      conta,\n      cliente,\n      ocorrencias: 0,\n      rows: []\n    });\n  }\n\n  const grupo = grupos.get(chave);\n\n  grupo.ocorrencias++;\n  grupo.rows.push(row);\n}\n\n// ============================================================\n// ORDENAR POR FREQUÊNCIA\n// ============================================================\nconst classificacoes = Array.from(grupos.values())\n  .sort((a, b) => b.ocorrencias - a.ocorrencias);\n\nconst dominante = classificacoes[0];\nconst segunda = classificacoes[1] || null;\n\nconst consensoPercentual =\n  Math.round(\n    (dominante.ocorrencias / rows.length) * 10000\n  ) / 100;\n\nconst empateTopo =\n  segunda !== null &&\n  segunda.ocorrencias === dominante.ocorrencias;\n\n// ============================================================\n// TODAS AS CLASSIFICAÇÕES + EXEMPLOS DE CADA UMA\n// ============================================================\nconst classificacoesEncontradas = classificacoes.map(\n  (grupo, index) => ({\n    posicao: index + 1,\n\n    capex: grupo.capex,\n    conta: grupo.conta,\n    cliente: grupo.cliente,\n\n    ocorrencias: grupo.ocorrencias,\n\n    percentual:\n      Math.round(\n        (grupo.ocorrencias / rows.length) * 10000\n      ) / 100,\n\n    exemplos: grupo.rows.slice(0, 3).map(row => ({\n      rag_id: texto(row.RAG_ID),\n      row_origem_2025: row.ROW_ORIGEM_2025 ?? \"\",\n      doc: row.DOC ?? \"\",\n      data: texto(row.DATA),\n\n      complemento: texto(row.COMPLEMENTO),\n      observacao_correta: texto(row.OBSERVACAO_CORRETA)\n    }))\n  })\n);\n\n// ============================================================\n// OBSERVAÇÕES DA CLASSIFICAÇÃO QUE FICOU EM PRIMEIRO\n// ============================================================\nconst mapaObservacoes = new Map();\n\nfor (const row of dominante.rows) {\n  const observacao = texto(row.OBSERVACAO_CORRETA);\n  const chave = observacao || \"__VAZIO__\";\n\n  if (!mapaObservacoes.has(chave)) {\n    mapaObservacoes.set(chave, {\n      observacao,\n      ocorrencias: 0,\n      exemplos: []\n    });\n  }\n\n  const grupo = mapaObservacoes.get(chave);\n\n  grupo.ocorrencias++;\n\n  if (grupo.exemplos.length < 3) {\n    grupo.exemplos.push({\n      rag_id: texto(row.RAG_ID),\n      row_origem_2025: row.ROW_ORIGEM_2025 ?? \"\",\n      doc: row.DOC ?? \"\",\n      data: texto(row.DATA),\n      complemento: texto(row.COMPLEMENTO)\n    });\n  }\n}\n\nconst observacoesEncontradas =\n  Array.from(mapaObservacoes.values())\n    .sort((a, b) => b.ocorrencias - a.ocorrencias)\n    .map(grupo => ({\n      observacao: grupo.observacao,\n      ocorrencias: grupo.ocorrencias,\n      percentual:\n        Math.round(\n          (grupo.ocorrencias / dominante.ocorrencias) * 10000\n        ) / 100,\n      exemplos: grupo.exemplos\n    }));\n\n// ============================================================\n// ATÉ 5 EXEMPLOS DA CLASSIFICAÇÃO QUE FICOU EM PRIMEIRO\n// ============================================================\nconst exemplos = [];\nconst complementosUsados = new Set();\n\nfor (const row of dominante.rows) {\n  const complemento = texto(row.COMPLEMENTO);\n  const chaveComplemento = complemento.toUpperCase();\n\n  if (complementosUsados.has(chaveComplemento)) {\n    continue;\n  }\n\n  complementosUsados.add(chaveComplemento);\n\n  exemplos.push({\n    rag_id: texto(row.RAG_ID),\n    row_origem_2025: row.ROW_ORIGEM_2025 ?? \"\",\n    doc: row.DOC ?? \"\",\n    data: texto(row.DATA),\n\n    nome_custo: texto(row.NOME_CUSTO),\n    nome_conta_debito: texto(row.NOME_CONTA_DEBITO),\n    complemento,\n    tema: texto(row.TEMA_DETECTADO),\n\n    capex_correto: texto(row.CAPEX_CORRETO),\n    conta_correta: texto(row.CONTA_CORRETA),\n    cliente_correto: texto(row.CLIENTE_CORRETO),\n    observacao_correta: texto(row.OBSERVACAO_CORRETA)\n  });\n\n  if (exemplos.length >= 5) {\n    break;\n  }\n}\n\n// ============================================================\n// RESPOSTA\n// ============================================================\nreturn [{\n  json: {\n    status_rag: \"EVIDENCIA_FINGERPRINT_ENCONTRADA\",\n    tipo_busca: \"FINGERPRINT_EXATO\",\n\n    fingerprint: texto(rows[0].FINGERPRINT_RAG),\n\n    total_encontrado: rows.length,\n    total_classificacoes_distintas: classificacoes.length,\n\n    consenso_percentual: consensoPercentual,\n    empate_topo: empateTopo,\n\n    classificacao_dominante: {\n      capex: dominante.capex,\n      conta: dominante.conta,\n      cliente: dominante.cliente,\n      ocorrencias: dominante.ocorrencias\n    },\n\n    classificacoes_encontradas: classificacoesEncontradas,\n\n    observacoes_encontradas: observacoesEncontradas,\n\n    exemplos\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        928,
+        0
+      ],
+      "id": "03e840cc-2eb9-4fd0-99b6-7d6696274dda",
+      "name": "Consolidar evidências fingerprint"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1tmu3ZKm0JyOvtSUOBUYeozRidZXmBeygRz60lDCpPH0",
+          "mode": "list",
+          "cachedResultName": "Teste_razao",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1tmu3ZKm0JyOvtSUOBUYeozRidZXmBeygRz60lDCpPH0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 237250318,
+          "mode": "list",
+          "cachedResultName": "tbRAG_2025",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1tmu3ZKm0JyOvtSUOBUYeozRidZXmBeygRz60lDCpPH0/edit#gid=237250318"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "NOME_CUSTO_NORM",
+              "lookupValue": "={{ $items(\"Preparar parâmetros consulta RAG\")[0].json.nome_custo_norm }}"
+            },
+            {
+              "lookupColumn": "NOME_CONTA_DEBITO_NORM",
+              "lookupValue": "={{ $items(\"Preparar parâmetros consulta RAG\")[0].json.nome_conta_norm }}"
+            },
+            {
+              "lookupColumn": "TEMA_DETECTADO",
+              "lookupValue": "={{ $items(\"Preparar parâmetros consulta RAG\")[0].json.tema_norm }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1216,
+        80
+      ],
+      "id": "ccc650c4-e368-40a4-970c-1d946f0f4f85",
+      "name": "Buscar RAG por nome custo",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "a6u82iNEVMO0D4Fj",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all()\n  .map(item => item.json || {})\n  .filter(row => String(row.RAG_ID || \"\").trim() !== \"\");\n\nfunction texto(value) {\n  return String(value ?? \"\").trim();\n}\n\n// ============================================================\n// SEM RESULTADOS\n// ============================================================\nif (!rows.length) {\n  return [{\n    json: {\n      status_rag: \"SEM_EVIDENCIA_POR_CAMPOS\",\n      tipo_busca: \"NOME_CUSTO_CONTA_TEMA\",\n      total_encontrado: 0,\n      total_classificacoes_distintas: 0,\n      consenso_percentual: 0,\n      classificacao_dominante: null,\n      classificacoes_encontradas: [],\n      observacoes_encontradas: [],\n      exemplos: []\n    }\n  }];\n}\n\n// ============================================================\n// AGRUPAR CLASSIFICAÇÃO PRINCIPAL\n// CAPEX + CONTA + CLIENTE\n// ============================================================\nconst grupos = new Map();\n\nfor (const row of rows) {\n  const capex = texto(row.CAPEX_CORRETO);\n  const conta = texto(row.CONTA_CORRETA);\n  const cliente = texto(row.CLIENTE_CORRETO);\n\n  // Normaliza caixa apenas para agrupamento.\n  const chave = [\n    capex.toUpperCase(),\n    conta.toUpperCase(),\n    cliente.toUpperCase()\n  ].join(\"|||\");\n\n  if (!grupos.has(chave)) {\n    grupos.set(chave, {\n      capex,\n      conta,\n      cliente,\n      ocorrencias: 0,\n      rows: []\n    });\n  }\n\n  const grupo = grupos.get(chave);\n\n  grupo.ocorrencias++;\n  grupo.rows.push(row);\n}\n\n// Mais frequente primeiro\nconst classificacoes = Array.from(grupos.values())\n  .sort((a, b) => b.ocorrencias - a.ocorrencias);\n\nconst dominante = classificacoes[0];\n\nconst consensoPercentual =\n  Math.round((dominante.ocorrencias / rows.length) * 10000) / 100;\n\n// ============================================================\n// RESUMO DAS CLASSIFICAÇÕES ENCONTRADAS\n// ============================================================\nconst classificacoesEncontradas = classificacoes.map((grupo, index) => ({\n  posicao: index + 1,\n\n  capex: grupo.capex,\n  conta: grupo.conta,\n  cliente: grupo.cliente,\n\n  ocorrencias: grupo.ocorrencias,\n\n  percentual:\n    Math.round((grupo.ocorrencias / rows.length) * 10000) / 100,\n\n  exemplos: grupo.rows.slice(0, 3).map(row => ({\n    rag_id: texto(row.RAG_ID),\n    row_origem_2025: row.ROW_ORIGEM_2025 ?? \"\",\n    doc: row.DOC ?? \"\",\n    data: texto(row.DATA),\n    complemento: texto(row.COMPLEMENTO),\n    observacao_correta: texto(row.OBSERVACAO_CORRETA)\n  }))\n}));\n\n// ============================================================\n// OBSERVAÇÕES DA CLASSIFICAÇÃO DOMINANTE\n// ============================================================\nconst mapaObservacoes = new Map();\n\nfor (const row of dominante.rows) {\n  const observacao = texto(row.OBSERVACAO_CORRETA);\n  const chave = observacao || \"__VAZIO__\";\n\n  if (!mapaObservacoes.has(chave)) {\n    mapaObservacoes.set(chave, {\n      observacao,\n      ocorrencias: 0,\n      exemplos: []\n    });\n  }\n\n  const grupo = mapaObservacoes.get(chave);\n\n  grupo.ocorrencias++;\n\n  if (grupo.exemplos.length < 2) {\n    grupo.exemplos.push({\n      rag_id: texto(row.RAG_ID),\n      complemento: texto(row.COMPLEMENTO)\n    });\n  }\n}\n\nconst observacoesEncontradas =\n  Array.from(mapaObservacoes.values())\n    .sort((a, b) => b.ocorrencias - a.ocorrencias)\n    .map(grupo => ({\n      observacao: grupo.observacao,\n      ocorrencias: grupo.ocorrencias,\n      percentual:\n        Math.round(\n          (grupo.ocorrencias / dominante.ocorrencias) * 10000\n        ) / 100,\n      exemplos: grupo.exemplos\n    }));\n\n// Limita o número de observações enviadas ao agente\nconst observacoesLimitadas = observacoesEncontradas.slice(0, 10);\n\n// ============================================================\n// ATÉ 5 EXEMPLOS DA CLASSIFICAÇÃO DOMINANTE\n// COM COMPLEMENTOS DIFERENTES\n// ============================================================\nconst exemplos = [];\nconst complementosUsados = new Set();\n\nfor (const row of dominante.rows) {\n  const complemento = texto(row.COMPLEMENTO);\n  const chaveComplemento = complemento.toUpperCase();\n\n  if (complementosUsados.has(chaveComplemento)) {\n    continue;\n  }\n\n  complementosUsados.add(chaveComplemento);\n\n  exemplos.push({\n    rag_id: texto(row.RAG_ID),\n    row_origem_2025: row.ROW_ORIGEM_2025 ?? \"\",\n    doc: row.DOC ?? \"\",\n    data: texto(row.DATA),\n\n    nome_custo: texto(row.NOME_CUSTO),\n    nome_conta_debito: texto(row.NOME_CONTA_DEBITO),\n    complemento,\n    tema: texto(row.TEMA_DETECTADO),\n\n    capex_correto: texto(row.CAPEX_CORRETO),\n    conta_correta: texto(row.CONTA_CORRETA),\n    cliente_correto: texto(row.CLIENTE_CORRETO),\n    observacao_correta: texto(row.OBSERVACAO_CORRETA)\n  });\n\n  if (exemplos.length >= 5) {\n    break;\n  }\n}\n\n// ============================================================\n// RESPOSTA COMPACTA DA TOOL\n// ============================================================\nreturn [{\n  json: {\n    status_rag: \"EVIDENCIA_POR_CAMPOS_ENCONTRADA\",\n    tipo_busca: \"NOME_CUSTO_CONTA_TEMA\",\n\n    criterios: {\n      nome_custo_norm: texto(rows[0].NOME_CUSTO_NORM),\n      nome_conta_norm: texto(rows[0].NOME_CONTA_DEBITO_NORM),\n      tema: texto(rows[0].TEMA_DETECTADO)\n    },\n\n    total_encontrado: rows.length,\n    total_classificacoes_distintas: classificacoes.length,\n\n    consenso_percentual: consensoPercentual,\n\n    classificacao_dominante: {\n      capex: dominante.capex,\n      conta: dominante.conta,\n      cliente: dominante.cliente,\n      ocorrencias: dominante.ocorrencias\n    },\n\n    classificacoes_encontradas: classificacoesEncontradas,\n\n    observacoes_encontradas: observacoesLimitadas,\n\n    exemplos\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1744,
+        -96
+      ],
+      "id": "a7351fd2-a22d-4977-9451-4db570f84782",
+      "name": "Consolidar evidências por campos"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "defa508b-841d-4553-b4e4-69377903a561",
+              "leftValue": "={{ \n  String($items(\"Preparar parâmetros consulta RAG\")[0].json.tema_norm || \"\").trim() !== \"\" &&\n  String($items(\"Preparar parâmetros consulta RAG\")[0].json.tema_norm || \"\").trim() !== \"SEM_TEMA\"\n}}",
+              "rightValue": "SEM_TEMA",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        944,
+        192
+      ],
+      "id": "f2269491-1c98-45b4-9711-aabd51eb2086",
+      "name": "Tema RAG útil?"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1tmu3ZKm0JyOvtSUOBUYeozRidZXmBeygRz60lDCpPH0",
+          "mode": "list",
+          "cachedResultName": "Teste_razao",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1tmu3ZKm0JyOvtSUOBUYeozRidZXmBeygRz60lDCpPH0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 237250318,
+          "mode": "list",
+          "cachedResultName": "tbRAG_2025",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1tmu3ZKm0JyOvtSUOBUYeozRidZXmBeygRz60lDCpPH0/edit#gid=237250318"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "NOME_CUSTO_NORM",
+              "lookupValue": "=={{ $items(\"Preparar parâmetros consulta RAG\")[0].json.nome_custo_norm }}"
+            },
+            {
+              "lookupColumn": "NOME_CONTA_DEBITO_NORM",
+              "lookupValue": "={{ $items(\"Preparar parâmetros consulta RAG\")[0].json.nome_conta_norm }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1216,
+        320
+      ],
+      "id": "61f6fa5e-2a79-4566-82f6-1af1147dab23",
+      "name": "Buscar RAG por custo + conta",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "a6u82iNEVMO0D4Fj",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all()\n  .map(item => item.json || {})\n  .filter(row => String(row.RAG_ID || \"\").trim() !== \"\");\n\nfunction texto(value) {\n  return String(value ?? \"\").trim();\n}\n\n// ============================================================\n// PARÂMETROS ORIGINAIS DA CONSULTA\n// ============================================================\nconst params =\n  $items(\"Preparar parâmetros consulta RAG\")[0]?.json || {};\n\nconst nomeCustoNorm = texto(params.nome_custo_norm);\nconst nomeContaNorm = texto(params.nome_conta_norm);\n\n// ============================================================\n// SEM RESULTADOS\n// ============================================================\nif (!rows.length) {\n  return [{\n    json: {\n      status_rag: \"SEM_EVIDENCIA_CUSTO_CONTA\",\n      tipo_busca: \"NOME_CUSTO_CONTA\",\n\n      criterios: {\n        nome_custo_norm: nomeCustoNorm,\n        nome_conta_norm: nomeContaNorm\n      },\n\n      total_encontrado: 0,\n      total_classificacoes_distintas: 0,\n      consenso_percentual: 0,\n      empate_topo: false,\n\n      classificacao_dominante: null,\n      classificacoes_encontradas: [],\n      observacoes_encontradas: [],\n      exemplos: []\n    }\n  }];\n}\n\n// ============================================================\n// AGRUPAR CLASSIFICAÇÕES\n// CAPEX + CONTA + CLIENTE\n// ============================================================\nconst grupos = new Map();\n\nfor (const row of rows) {\n  const capex = texto(row.CAPEX_CORRETO);\n  const conta = texto(row.CONTA_CORRETA);\n  const cliente = texto(row.CLIENTE_CORRETO);\n\n  const chave = [\n    capex.toUpperCase(),\n    conta.toUpperCase(),\n    cliente.toUpperCase()\n  ].join(\"|||\");\n\n  if (!grupos.has(chave)) {\n    grupos.set(chave, {\n      capex,\n      conta,\n      cliente,\n      ocorrencias: 0,\n      rows: []\n    });\n  }\n\n  const grupo = grupos.get(chave);\n\n  grupo.ocorrencias++;\n  grupo.rows.push(row);\n}\n\n// ============================================================\n// ORDENAR\n// ============================================================\nconst classificacoes = Array.from(grupos.values())\n  .sort((a, b) => b.ocorrencias - a.ocorrencias);\n\nconst dominante = classificacoes[0];\nconst segunda = classificacoes[1] || null;\n\nconst consensoPercentual =\n  Math.round(\n    (dominante.ocorrencias / rows.length) * 10000\n  ) / 100;\n\nconst empateTopo =\n  segunda !== null &&\n  segunda.ocorrencias === dominante.ocorrencias;\n\n// ============================================================\n// CLASSIFICAÇÕES + EXEMPLOS DE CADA UMA\n// ============================================================\nconst classificacoesEncontradas = classificacoes.map(\n  (grupo, index) => ({\n    posicao: index + 1,\n\n    capex: grupo.capex,\n    conta: grupo.conta,\n    cliente: grupo.cliente,\n\n    ocorrencias: grupo.ocorrencias,\n\n    percentual:\n      Math.round(\n        (grupo.ocorrencias / rows.length) * 10000\n      ) / 100,\n\n    exemplos: grupo.rows.slice(0, 3).map(row => ({\n      rag_id: texto(row.RAG_ID),\n      row_origem_2025: row.ROW_ORIGEM_2025 ?? \"\",\n      doc: row.DOC ?? \"\",\n      data: texto(row.DATA),\n      complemento: texto(row.COMPLEMENTO),\n      observacao_correta: texto(row.OBSERVACAO_CORRETA)\n    }))\n  })\n);\n\n// ============================================================\n// OBSERVAÇÕES DA CLASSIFICAÇÃO DOMINANTE\n// ============================================================\nconst mapaObservacoes = new Map();\n\nfor (const row of dominante.rows) {\n  const observacao = texto(row.OBSERVACAO_CORRETA);\n  const chave = observacao || \"__VAZIO__\";\n\n  if (!mapaObservacoes.has(chave)) {\n    mapaObservacoes.set(chave, {\n      observacao,\n      ocorrencias: 0,\n      exemplos: []\n    });\n  }\n\n  const grupo = mapaObservacoes.get(chave);\n\n  grupo.ocorrencias++;\n\n  if (grupo.exemplos.length < 2) {\n    grupo.exemplos.push({\n      rag_id: texto(row.RAG_ID),\n      complemento: texto(row.COMPLEMENTO)\n    });\n  }\n}\n\nconst observacoesEncontradas =\n  Array.from(mapaObservacoes.values())\n    .sort((a, b) => b.ocorrencias - a.ocorrencias)\n    .slice(0, 10)\n    .map(grupo => ({\n      observacao: grupo.observacao,\n      ocorrencias: grupo.ocorrencias,\n      percentual:\n        Math.round(\n          (grupo.ocorrencias / dominante.ocorrencias) * 10000\n        ) / 100,\n      exemplos: grupo.exemplos\n    }));\n\n// ============================================================\n// ATÉ 5 EXEMPLOS DA CLASSIFICAÇÃO DOMINANTE\n// ============================================================\nconst exemplos = [];\nconst complementosUsados = new Set();\n\nfor (const row of dominante.rows) {\n  const complemento = texto(row.COMPLEMENTO);\n  const chaveComplemento = complemento.toUpperCase();\n\n  if (complementosUsados.has(chaveComplemento)) {\n    continue;\n  }\n\n  complementosUsados.add(chaveComplemento);\n\n  exemplos.push({\n    rag_id: texto(row.RAG_ID),\n    row_origem_2025: row.ROW_ORIGEM_2025 ?? \"\",\n    doc: row.DOC ?? \"\",\n    data: texto(row.DATA),\n\n    nome_custo: texto(row.NOME_CUSTO),\n    nome_conta_debito: texto(row.NOME_CONTA_DEBITO),\n    complemento,\n    tema: texto(row.TEMA_DETECTADO),\n\n    capex_correto: texto(row.CAPEX_CORRETO),\n    conta_correta: texto(row.CONTA_CORRETA),\n    cliente_correto: texto(row.CLIENTE_CORRETO),\n    observacao_correta: texto(row.OBSERVACAO_CORRETA)\n  });\n\n  if (exemplos.length >= 5) {\n    break;\n  }\n}\n\n// ============================================================\n// RESPOSTA\n// ============================================================\nreturn [{\n  json: {\n    status_rag: \"EVIDENCIA_CUSTO_CONTA_ENCONTRADA\",\n    tipo_busca: \"NOME_CUSTO_CONTA\",\n\n    criterios: {\n      nome_custo_norm: nomeCustoNorm,\n      nome_conta_norm: nomeContaNorm\n    },\n\n    total_encontrado: rows.length,\n    total_classificacoes_distintas: classificacoes.length,\n\n    consenso_percentual: consensoPercentual,\n    empate_topo: empateTopo,\n\n    classificacao_dominante: {\n      capex: dominante.capex,\n      conta: dominante.conta,\n      cliente: dominante.cliente,\n      ocorrencias: dominante.ocorrencias\n    },\n\n    classificacoes_encontradas: classificacoesEncontradas,\n    observacoes_encontradas: observacoesEncontradas,\n    exemplos\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        240
+      ],
+      "id": "2999a405-799b-4eee-9b16-4441905c6a49",
+      "name": "Consolidar evidências custo + conta"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "70850262-f73d-4eaf-905e-a89470c1457f",
+              "leftValue": "={{ String($json.RAG_ID || \"\").trim() !== \"\" }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1440,
+        320
+      ],
+      "id": "50de2c7f-f606-4ea2-9768-cac6f8f9f83a",
+      "name": "Custo + conta encontrado?"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1tmu3ZKm0JyOvtSUOBUYeozRidZXmBeygRz60lDCpPH0",
+          "mode": "list",
+          "cachedResultName": "Teste_razao",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1tmu3ZKm0JyOvtSUOBUYeozRidZXmBeygRz60lDCpPH0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 237250318,
+          "mode": "list",
+          "cachedResultName": "tbRAG_2025",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1tmu3ZKm0JyOvtSUOBUYeozRidZXmBeygRz60lDCpPH0/edit#gid=237250318"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "NOME_CONTA_DEBITO_NORM",
+              "lookupValue": "={{ $items(\"Preparar parâmetros consulta RAG\")[0].json.nome_conta_norm }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1696,
+        448
+      ],
+      "id": "31becab6-b6d4-43b1-b73a-e6094009d396",
+      "name": "Buscar RAG somente por conta",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "a6u82iNEVMO0D4Fj",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all()\n  .map(item => item.json || {})\n  .filter(row => String(row.RAG_ID || \"\").trim() !== \"\");\n\nfunction texto(value) {\n  return String(value ?? \"\").trim();\n}\n\n// ============================================================\n// PARÂMETROS ORIGINAIS DA CONSULTA\n// ============================================================\nconst params =\n  $items(\"Preparar parâmetros consulta RAG\")[0]?.json || {};\n\nconst nomeContaNorm = texto(params.nome_conta_norm);\n\n// ============================================================\n// SEM RESULTADOS\n// ============================================================\nif (!rows.length) {\n  return [{\n    json: {\n      status_rag: \"SEM_EVIDENCIA_NOME_CONTA\",\n      tipo_busca: \"NOME_CONTA\",\n\n      criterios: {\n        nome_conta_norm: nomeContaNorm\n      },\n\n      total_encontrado: 0,\n      total_classificacoes_distintas: 0,\n      consenso_percentual: 0,\n      empate_topo: false,\n\n      classificacao_dominante: null,\n      classificacoes_encontradas: [],\n      observacoes_encontradas: [],\n      exemplos: []\n    }\n  }];\n}\n\n// ============================================================\n// AGRUPAR CLASSIFICAÇÕES\n// CAPEX + CONTA + CLIENTE\n// ============================================================\nconst grupos = new Map();\n\nfor (const row of rows) {\n  const capex = texto(row.CAPEX_CORRETO);\n  const conta = texto(row.CONTA_CORRETA);\n  const cliente = texto(row.CLIENTE_CORRETO);\n\n  const chave = [\n    capex.toUpperCase(),\n    conta.toUpperCase(),\n    cliente.toUpperCase()\n  ].join(\"|||\");\n\n  if (!grupos.has(chave)) {\n    grupos.set(chave, {\n      capex,\n      conta,\n      cliente,\n      ocorrencias: 0,\n      rows: []\n    });\n  }\n\n  const grupo = grupos.get(chave);\n\n  grupo.ocorrencias++;\n  grupo.rows.push(row);\n}\n\n// ============================================================\n// ORDENAR CLASSIFICAÇÕES\n// ============================================================\nconst classificacoes = Array.from(grupos.values())\n  .sort((a, b) => b.ocorrencias - a.ocorrencias);\n\nconst dominante = classificacoes[0];\nconst segunda = classificacoes[1] || null;\n\nconst consensoPercentual =\n  Math.round(\n    (dominante.ocorrencias / rows.length) * 10000\n  ) / 100;\n\nconst empateTopo =\n  segunda !== null &&\n  segunda.ocorrencias === dominante.ocorrencias;\n\n// ============================================================\n// TODAS AS CLASSIFICAÇÕES + EXEMPLOS\n// ============================================================\nconst classificacoesEncontradas = classificacoes.map(\n  (grupo, index) => ({\n    posicao: index + 1,\n\n    capex: grupo.capex,\n    conta: grupo.conta,\n    cliente: grupo.cliente,\n\n    ocorrencias: grupo.ocorrencias,\n\n    percentual:\n      Math.round(\n        (grupo.ocorrencias / rows.length) * 10000\n      ) / 100,\n\n    exemplos: grupo.rows.slice(0, 3).map(row => ({\n      rag_id: texto(row.RAG_ID),\n      row_origem_2025: row.ROW_ORIGEM_2025 ?? \"\",\n      doc: row.DOC ?? \"\",\n      data: texto(row.DATA),\n\n      nome_custo: texto(row.NOME_CUSTO),\n      complemento: texto(row.COMPLEMENTO),\n      tema: texto(row.TEMA_DETECTADO),\n\n      observacao_correta: texto(row.OBSERVACAO_CORRETA)\n    }))\n  })\n);\n\n// ============================================================\n// OBSERVAÇÕES DA CLASSIFICAÇÃO DOMINANTE\n// ============================================================\nconst mapaObservacoes = new Map();\n\nfor (const row of dominante.rows) {\n  const observacao = texto(row.OBSERVACAO_CORRETA);\n  const chave = observacao || \"__VAZIO__\";\n\n  if (!mapaObservacoes.has(chave)) {\n    mapaObservacoes.set(chave, {\n      observacao,\n      ocorrencias: 0,\n      exemplos: []\n    });\n  }\n\n  const grupo = mapaObservacoes.get(chave);\n\n  grupo.ocorrencias++;\n\n  if (grupo.exemplos.length < 2) {\n    grupo.exemplos.push({\n      rag_id: texto(row.RAG_ID),\n      nome_custo: texto(row.NOME_CUSTO),\n      complemento: texto(row.COMPLEMENTO)\n    });\n  }\n}\n\nconst observacoesEncontradas =\n  Array.from(mapaObservacoes.values())\n    .sort((a, b) => b.ocorrencias - a.ocorrencias)\n    .slice(0, 10)\n    .map(grupo => ({\n      observacao: grupo.observacao,\n      ocorrencias: grupo.ocorrencias,\n\n      percentual:\n        Math.round(\n          (grupo.ocorrencias / dominante.ocorrencias) * 10000\n        ) / 100,\n\n      exemplos: grupo.exemplos\n    }));\n\n// ============================================================\n// ATÉ 5 EXEMPLOS DA CLASSIFICAÇÃO DOMINANTE\n// ============================================================\nconst exemplos = [];\nconst complementosUsados = new Set();\n\nfor (const row of dominante.rows) {\n  const complemento = texto(row.COMPLEMENTO);\n  const chaveComplemento = complemento.toUpperCase();\n\n  if (complementosUsados.has(chaveComplemento)) {\n    continue;\n  }\n\n  complementosUsados.add(chaveComplemento);\n\n  exemplos.push({\n    rag_id: texto(row.RAG_ID),\n    row_origem_2025: row.ROW_ORIGEM_2025 ?? \"\",\n    doc: row.DOC ?? \"\",\n    data: texto(row.DATA),\n\n    nome_custo: texto(row.NOME_CUSTO),\n    nome_conta_debito: texto(row.NOME_CONTA_DEBITO),\n    complemento,\n    tema: texto(row.TEMA_DETECTADO),\n\n    capex_correto: texto(row.CAPEX_CORRETO),\n    conta_correta: texto(row.CONTA_CORRETA),\n    cliente_correto: texto(row.CLIENTE_CORRETO),\n    observacao_correta: texto(row.OBSERVACAO_CORRETA)\n  });\n\n  if (exemplos.length >= 5) {\n    break;\n  }\n}\n\n// ============================================================\n// RESPOSTA\n// ============================================================\nreturn [{\n  json: {\n    status_rag: \"EVIDENCIA_NOME_CONTA_ENCONTRADA\",\n    tipo_busca: \"NOME_CONTA\",\n\n    criterios: {\n      nome_conta_norm: nomeContaNorm\n    },\n\n    total_encontrado: rows.length,\n    total_classificacoes_distintas: classificacoes.length,\n\n    consenso_percentual: consensoPercentual,\n    empate_topo: empateTopo,\n\n    classificacao_dominante: {\n      capex: dominante.capex,\n      conta: dominante.conta,\n      cliente: dominante.cliente,\n      ocorrencias: dominante.ocorrencias\n    },\n\n    classificacoes_encontradas: classificacoesEncontradas,\n    observacoes_encontradas: observacoesEncontradas,\n    exemplos\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1936,
+        448
+      ],
+      "id": "2cdc0663-7ee0-49b0-864d-4044041fa3cd",
+      "name": "Consolidar evidências somente conta"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "6a4a25e2-632d-48ff-bb59-d4dde5a5bd1a",
+              "leftValue": "={{ String($json.RAG_ID || \"\").trim() !== \"\" }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1440,
+        80
+      ],
+      "id": "8ea4bca7-28bd-407b-b252-6d7dcee4a83c",
+      "name": "Custo + conta + tema encontrado?"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Preparar parâmetros consulta RAG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar parâmetros consulta RAG": {
+      "main": [
+        [
+          {
+            "node": "Buscar RAG por fingerprint",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar RAG por fingerprint": {
+      "main": [
+        [
+          {
+            "node": "Fingerprint encontrado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fingerprint encontrado?": {
+      "main": [
+        [
+          {
+            "node": "Consolidar evidências fingerprint",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tema RAG útil?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar RAG por nome custo": {
+      "main": [
+        [
+          {
+            "node": "Custo + conta + tema encontrado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tema RAG útil?": {
+      "main": [
+        [
+          {
+            "node": "Buscar RAG por nome custo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Buscar RAG por custo + conta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar RAG por custo + conta": {
+      "main": [
+        [
+          {
+            "node": "Custo + conta encontrado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Custo + conta encontrado?": {
+      "main": [
+        [
+          {
+            "node": "Consolidar evidências custo + conta",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Buscar RAG somente por conta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar RAG somente por conta": {
+      "main": [
+        [
+          {
+            "node": "Consolidar evidências somente conta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Custo + conta + tema encontrado?": {
+      "main": [
+        [
+          {
+            "node": "Consolidar evidências por campos",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Buscar RAG por custo + conta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "8b6e9bc6-f17b-43cc-85ab-2a51b1efc3d8",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c46fb1d94f15b22cd22ab0dbeb577b518cad09f7edf4adc8744adccec8cfc61f"
+  },
+  "nodeGroups": [],
+  "id": "UWjeS7eF6fuUcl72",
+  "tags": []
+}

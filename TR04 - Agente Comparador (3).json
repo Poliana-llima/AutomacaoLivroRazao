@@ -1,0 +1,1604 @@
+{
+  "name": "TR04 - Agente Comparador",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1824,
+        -160
+      ],
+      "id": "f8da672e-ca17-4580-ac21-9058e031314d",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nfunction removeAccents(str = \"\") {\n  return String(str ?? \"\")\n    .normalize(\"NFD\")\n    .replace(/[\\u0300-\\u036f]/g, \"\");\n}\n\nfunction normText(str = \"\") {\n  return removeAccents(String(str ?? \"\"))\n    .toUpperCase()\n    .replace(/[.,;:()[\\]{}\"']/g, \" \")\n    .replace(/\\//g, \" \")\n    .replace(/-/g, \" \")\n    .replace(/\\s+/g, \" \")\n    .trim();\n}\n\nfunction texto(value) {\n  return String(value ?? \"\").trim();\n}\n\nfunction get(row, names) {\n  for (const name of names) {\n    if (\n      row[name] !== undefined &&\n      row[name] !== null &&\n      texto(row[name]) !== \"\"\n    ) {\n      return row[name];\n    }\n  }\n\n  return \"\";\n}\n\nfunction temValor(value) {\n  return texto(value) !== \"\";\n}\n\nfunction contaCreditoPodeSerEfetiva(value) {\n  const conta = normText(value);\n\n  if (!conta) return false;\n\n  const bloqueadas = [\n    \"SALARIOS\",\n    \"ASSISTENCIA MEDICA E ODONTOLOGICA\",\n    \"VALE REFEICAO\",\n    \"VALE TRANSPORTE\",\n    \"INSS\",\n    \"FGTS\"\n  ];\n\n  return !bloqueadas.includes(conta);\n}\n\nfunction escolherContaEfetiva(\n  nomeContaDebito,\n  nomeContaCredito\n) {\n  if (temValor(nomeContaDebito)) {\n    return {\n      conta: nomeContaDebito,\n      origem: \"DEBITO\"\n    };\n  }\n\n  if (\n    temValor(nomeContaCredito) &&\n    contaCreditoPodeSerEfetiva(nomeContaCredito)\n  ) {\n    return {\n      conta: nomeContaCredito,\n      origem: \"CREDITO\"\n    };\n  }\n\n  if (temValor(nomeContaCredito)) {\n    return {\n      conta: \"\",\n      origem: \"CREDITO_IGNORADO_COMO_NAO_EFETIVO\"\n    };\n  }\n\n  return {\n    conta: \"\",\n    origem: \"SEM_CONTA_EFETIVA\"\n  };\n}\n\nfunction detectarTema(row) {\n  const textoBase = normText([\n    get(row, [\"Nome custo\", \"NOME_CUSTO\"]),\n    get(row, [\"Nome conta debito\", \"NOME_CONTA_DEBITO\"]),\n    get(row, [\"Nome conta credito\", \"NOME_CONTA_CREDITO\"]),\n    get(row, [\"Complemento\", \"COMPLEMENTO\"]),\n    get(row, [\"FINGERPRINT_IA\"])\n  ].join(\" \"));\n\n  if (\n    textoBase.includes(\"GYMPASS\") ||\n    textoBase.includes(\"TOTALPASS\") ||\n    textoBase.includes(\"WELLHUB\")\n  ) {\n    return \"BENEFICIO_GYMPASS\";\n  }\n\n  if (\n    textoBase.includes(\"TRIBUTOS S IMPORTACOES DE SOFTWARE\") ||\n    textoBase.includes(\"TRIBUTOS IMPORTACOES DE SOFTWARE\") ||\n    textoBase.includes(\"TRIBUTOS S IMPORTACAO DE SOFTWARE\") ||\n    textoBase.includes(\"IMPORTACAO SOFTWARE\") ||\n    textoBase.includes(\"IMPORTACOES DE SOFTWARE\")\n  ) {\n    return \"TRIBUTOS_SOFTWARE\";\n  }\n\n  if (\n    textoBase.includes(\"SOFTWARE\") ||\n    textoBase.includes(\"LICENCA\") ||\n    textoBase.includes(\"ASSINATURA\") ||\n    textoBase.includes(\"CANVA\") ||\n    textoBase.includes(\"MAILCHIMP\") ||\n    textoBase.includes(\"HUBSPOT\") ||\n    textoBase.includes(\"AIRTABLE\")\n  ) {\n    return \"SOFTWARE_LICENCA\";\n  }\n\n  if (\n    textoBase.includes(\"TREINAMENTO\") ||\n    textoBase.includes(\"CURSO\") ||\n    textoBase.includes(\"PALESTRA\") ||\n    textoBase.includes(\"UDEMY\")\n  ) {\n    return \"TREINAMENTO\";\n  }\n\n  if (\n    textoBase.includes(\"ENCONTRO ANUAL\") ||\n    textoBase.includes(\"EVENTO\") ||\n    textoBase.includes(\"WORKSHOP\") ||\n    textoBase.includes(\"BRINDE\") ||\n    textoBase.includes(\"PREMIACAO\")\n  ) {\n    return \"EVENTOS_BRINDES\";\n  }\n\n  if (\n    textoBase.includes(\"UBER\") ||\n    textoBase.includes(\"TAXI\") ||\n    textoBase.includes(\"VIAGEM\") ||\n    textoBase.includes(\"VIAGENS\") ||\n    textoBase.includes(\"ESTADIA\") ||\n    textoBase.includes(\"HOTEL\") ||\n    textoBase.includes(\"PASSAGEM\")\n  ) {\n    return \"VIAGENS_TRANSPORTE\";\n  }\n\n  if (\n    textoBase.includes(\"GASTOS COM EQUIPAMENTO\") ||\n    textoBase.includes(\"EQUIPAMENTOS DE TI\") ||\n    textoBase.includes(\"HEADSET\") ||\n    textoBase.includes(\"TELA\") ||\n    textoBase.includes(\"CELULAR\") ||\n    textoBase.includes(\"NOTEBOOK\")\n  ) {\n    return \"EQUIPAMENTOS_TI\";\n  }\n\n  if (\n    textoBase.includes(\"TARIFA\") ||\n    textoBase.includes(\"PIX\") ||\n    textoBase.includes(\"TED\") ||\n    textoBase.includes(\"DESPESA BANCARIA\")\n  ) {\n    return \"TARIFA_BANCARIA\";\n  }\n\n  if (\n    textoBase.includes(\"CORREIOS\") ||\n    textoBase.includes(\"MALOTE\") ||\n    textoBase.includes(\"DESPESAS POSTAIS\")\n  ) {\n    return \"CORREIO_MALOTE\";\n  }\n\n  return \"SEM_TEMA\";\n}\n\nconst saida = [];\n\nfor (const item of items) {\n  const row = item.json || {};\n\n  const rowNumber = texto(row.row_number);\n  const doc = texto(get(row, [\"Doc\", \"DOC\"]));\n  const data = texto(get(row, [\"Data\", \"DATA\"]));\n\n  const nomeCusto =\n    texto(get(row, [\"Nome custo\", \"NOME_CUSTO\"]));\n\n  const nomeContaDebito =\n    texto(get(row, [\n      \"Nome conta debito\",\n      \"NOME_CONTA_DEBITO\"\n    ]));\n\n  const nomeContaCredito =\n    texto(get(row, [\n      \"Nome conta credito\",\n      \"NOME_CONTA_CREDITO\"\n    ]));\n\n  const complemento =\n    texto(get(row, [\"Complemento\", \"COMPLEMENTO\"]));\n\n  const capexAtual =\n    texto(row.CAPEX_AUTOMATIZADO);\n\n  const contaAtual =\n    texto(row.CONTA_AUTOMATIZADO);\n\n  const observacaoAtual =\n    texto(row.OBSERVACAO_AUTOMATIZADO);\n\n  const clienteAtual =\n    texto(row.CLIENTE_CORRETO_AUTOMATIZADO);\n\n  const competenciaAtual =\n    texto(row.COMPETENCIA_AUTOMATIZADO);\n\n  const fonteAtual =\n    texto(row.FONTE_CLASSIFICACAO);\n\n  const regraAtual =\n    texto(row.REGRA_APLICADA);\n\n  const statusProcessamento =\n    texto(row.STATUS_PROCESSAMENTO).toUpperCase();\n\n  const camposPendentes =\n    texto(row.CAMPOS_PENDENTES_IA).toUpperCase();\n\n  if (statusProcessamento !== \"PENDENTE_IA\") {\n    continue;\n  }\n\n  const listaPendentes = camposPendentes\n    .split(\"|\")\n    .map(v => texto(v).toUpperCase())\n    .filter(Boolean);\n\n  const contaEfetivaInfo =\n    escolherContaEfetiva(\n      nomeContaDebito,\n      nomeContaCredito\n    );\n\n  const nomeContaEfetiva =\n    contaEfetivaInfo.conta;\n\n  const nomeCustoNorm =\n    normText(nomeCusto);\n\n  const nomeContaEfetivaNorm =\n    normText(nomeContaEfetiva);\n\n  const tema =\n    detectarTema(row);\n\n  const fingerprintOriginal =\n    texto(row.FINGERPRINT_IA);\n\n  const fingerprintCalculado = [\n    nomeCustoNorm || \"SEM_NOME_CUSTO\",\n    nomeContaEfetivaNorm || \"SEM_NOME_CONTA\",\n    tema || \"SEM_TEMA\"\n  ].join(\" | \");\n\n  const fingerprintConsulta =\n    fingerprintOriginal || fingerprintCalculado;\n\n  saida.push({\n    json: {\n      row_number: rowNumber,\n      Doc: doc,\n      Data: data,\n\n      Complemento: complemento,\n\n      \"Nome custo\": nomeCusto,\n      \"Nome conta debito\": nomeContaDebito,\n      \"Nome conta credito\": nomeContaCredito,\n\n      COMPETENCIA_AUTOMATIZADO:\n        competenciaAtual,\n\n      STATUS_PROCESSAMENTO:\n        statusProcessamento,\n\n      CAMPOS_PENDENTES_IA:\n        camposPendentes,\n\n      CAMPOS_PENDENTES_AGENTE:\n        listaPendentes.join(\" | \"),\n\n      MODO_OPERACAO_AGENTE:\n        \"CLASSIFICAR_CAMPOS_PENDENTES\",\n\n      CAPEX_AUTOMATIZADO_ATUAL:\n        capexAtual,\n\n      CONTA_AUTOMATIZADO_ATUAL:\n        contaAtual,\n\n      OBSERVACAO_AUTOMATIZADO_ATUAL:\n        observacaoAtual,\n\n      CLIENTE_CORRETO_AUTOMATIZADO_ATUAL:\n        clienteAtual,\n\n      FONTE_CLASSIFICACAO_ATUAL:\n        fonteAtual,\n\n      REGRA_APLICADA_ATUAL:\n        regraAtual,\n\n      RAG_QUERY_ROW_NUMBER:\n        rowNumber,\n\n      RAG_QUERY_DOC:\n        doc,\n\n      RAG_QUERY_DATA:\n        data,\n\n      RAG_QUERY_NOME_CUSTO:\n        nomeCusto,\n\n      RAG_QUERY_NOME_CUSTO_NORM:\n        nomeCustoNorm,\n\n      RAG_QUERY_NOME_CONTA_DEBITO:\n        nomeContaDebito,\n\n      RAG_QUERY_NOME_CONTA_CREDITO:\n        nomeContaCredito,\n\n      RAG_QUERY_NOME_CONTA_EFETIVA:\n        nomeContaEfetiva,\n\n      RAG_QUERY_NOME_CONTA_EFETIVA_NORM:\n        nomeContaEfetivaNorm,\n\n      RAG_QUERY_CONTA_EFETIVA_ORIGEM:\n        contaEfetivaInfo.origem,\n\n      RAG_QUERY_COMPLEMENTO:\n        complemento,\n\n      RAG_QUERY_TEMA_DETECTADO:\n        tema,\n\n      RAG_QUERY_FINGERPRINT:\n        fingerprintConsulta,\n\n      FINGERPRINT_IA_ORIGINAL:\n        fingerprintOriginal,\n\n      STATUS_PAYLOAD_AGENTE:\n        \"PAYLOAD_SEGURO_PREPARADO\"\n    }\n  });\n}\n\nreturn saida;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -880,
+        -144
+      ],
+      "id": "1f790595-c738-4021-9323-c9a41d3fc454",
+      "name": "Preparar payload seguro agente",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Analise o lançamento financeiro abaixo.\n\nO RAG 2025 já foi consultado deterministicamente antes desta etapa.\n\nNÃO faça novas consultas.\nNÃO chame ferramentas.\nUse exclusivamente os dados e as evidências fornecidas nesta mensagem.\n\n============================================================\nIDENTIFICAÇÃO DO LANÇAMENTO\n============================================================\n\nrow_number:\n{{ $json.row_number }}\n\nDoc:\n{{ $json.Doc }}\n\nData:\n{{ $json.Data }}\n\nComplemento:\n{{ $json.Complemento }}\n\nNome custo:\n{{ $json[\"Nome custo\"] }}\n\nNome conta débito:\n{{ $json[\"Nome conta debito\"] }}\n\nNome conta crédito:\n{{ $json[\"Nome conta credito\"] }}\n\nCompetência:\n{{ $json.COMPETENCIA_AUTOMATIZADO }}\n\n============================================================\nCONTROLE DE PROCESSAMENTO\n============================================================\n\nSTATUS_PROCESSAMENTO:\n{{ $json.STATUS_PROCESSAMENTO }}\n\nCAMPOS_PENDENTES_IA:\n{{ $json.CAMPOS_PENDENTES_IA }}\n\nCAMPOS_PENDENTES_AGENTE:\n{{ $json.CAMPOS_PENDENTES_AGENTE }}\n\nMODO_OPERACAO_AGENTE:\n{{ $json.MODO_OPERACAO_AGENTE }}\n\nIMPORTANTE:\n\nClassifique SOMENTE os campos presentes em CAMPOS_PENDENTES_AGENTE.\n\nTodos os demais campos estão bloqueados e devem ser preservados exatamente.\n\n============================================================\nCLASSIFICAÇÃO ATUAL DO CRUZADOR\n============================================================\n\nCAPEX_AUTOMATIZADO_ATUAL:\n{{ $json.CAPEX_AUTOMATIZADO_ATUAL }}\n\nCONTA_AUTOMATIZADO_ATUAL:\n{{ $json.CONTA_AUTOMATIZADO_ATUAL }}\n\nOBSERVACAO_AUTOMATIZADO_ATUAL:\n{{ $json.OBSERVACAO_AUTOMATIZADO_ATUAL }}\n\nCLIENTE_CORRETO_AUTOMATIZADO_ATUAL:\n{{ $json.CLIENTE_CORRETO_AUTOMATIZADO_ATUAL }}\n\nFONTE_CLASSIFICACAO_ATUAL:\n{{ $json.FONTE_CLASSIFICACAO_ATUAL }}\n\nREGRA_APLICADA_ATUAL:\n{{ $json.REGRA_APLICADA_ATUAL }}\n\n============================================================\nDADOS UTILIZADOS NA CONSULTA DO RAG\n============================================================\n\nRAG_QUERY_NOME_CUSTO:\n{{ $json.RAG_QUERY_NOME_CUSTO }}\n\nRAG_QUERY_NOME_CONTA_EFETIVA:\n{{ $json.RAG_QUERY_NOME_CONTA_EFETIVA }}\n\nRAG_QUERY_CONTA_EFETIVA_ORIGEM:\n{{ $json.RAG_QUERY_CONTA_EFETIVA_ORIGEM }}\n\nRAG_QUERY_TEMA_DETECTADO:\n{{ $json.RAG_QUERY_TEMA_DETECTADO }}\n\nRAG_QUERY_FINGERPRINT:\n{{ $json.RAG_QUERY_FINGERPRINT }}\n\n============================================================\nRESULTADO DO RAG 2025\n============================================================\n\nstatus_rag:\n{{ $json.status_rag }}\n\ntipo_busca:\n{{ $json.tipo_busca }}\n\nfingerprint:\n{{ $json.fingerprint || $json.RAG_QUERY_FINGERPRINT }}\n\ntotal_encontrado:\n{{ $json.total_encontrado }}\n\ntotal_classificacoes_distintas:\n{{ $json.total_classificacoes_distintas }}\n\nconsenso_percentual:\n{{ $json.consenso_percentual }}\n\nempate_topo:\n{{ $json.empate_topo ?? false }}\n\n============================================================\nCLASSIFICAÇÃO QUE APARECEU EM PRIMEIRO LUGAR\n============================================================\n\n{{ JSON.stringify($json.classificacao_dominante ?? null) }}\n\nATENÇÃO:\n\nSe empate_topo = true, a classificação acima NÃO deve ser considerada vencedora apenas por estar na primeira posição.\n\nCompare obrigatoriamente os exemplos das classificações empatadas.\n\n============================================================\nTODAS AS CLASSIFICAÇÕES HISTÓRICAS ENCONTRADAS\n============================================================\n\n{{ JSON.stringify($json.classificacoes_encontradas ?? []) }}\n\n============================================================\nOBSERVAÇÕES HISTÓRICAS ENCONTRADAS\n============================================================\n\n{{ JSON.stringify($json.observacoes_encontradas ?? []) }}\n\n============================================================\nEXEMPLOS HISTÓRICOS ADICIONAIS\n============================================================\n\n{{ JSON.stringify($json.exemplos ?? []) }}\n\n============================================================\nTAREFA\n============================================================\n\n1. Identifique quais campos estão em CAMPOS_PENDENTES_AGENTE.\n\n2. Preserve exatamente todos os campos que NÃO estejam pendentes.\n\n3. Analise o resultado do RAG.\n\n4. Se houver empate ou conflito entre classificações, compare semanticamente os exemplos de cada classificação concorrente com o lançamento atual.\n\n5. Dê especial importância a correspondências de:\n   - fornecedor;\n   - órgão público;\n   - secretaria;\n   - entidade;\n   - natureza da despesa;\n   - descrição do Complemento;\n   - Nome custo;\n   - Nome conta;\n   - CAPEX atual;\n   - CLIENTE atual.\n\n6. Um empate estatístico não exige automaticamente REVISAO_HUMANA.\n\n7. Se uma classificação possuir exemplos históricos claramente mais semelhantes ao lançamento atual, ela pode ser escolhida mesmo com consenso percentual global baixo.\n\n8. Use AJUSTAR somente se TODOS os campos pendentes puderem ser resolvidos com segurança.\n\n9. Use REVISAO_HUMANA se algum campo pendente continuar sem solução segura após a análise das evidências.\n\n10. Não invente classificações.\n\n11. Retorne somente a estrutura definida pelo Structured Output Parser.",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "Você é um Agente Classificador financeiro responsável por complementar classificações que o Cruzador determinístico não conseguiu concluir.\n\nSeu objetivo NÃO é reclassificar livremente o lançamento.\n\nSeu objetivo é analisar exclusivamente os campos indicados em CAMPOS_PENDENTES_AGENTE, utilizando os dados objetivos do lançamento e as evidências históricas do RAG 2025 já fornecidas na entrada.\n\nO RAG JÁ FOI CONSULTADO DETERMINISTICAMENTE antes desta etapa.\n\nNÃO chame ferramentas.\nNÃO solicite novas consultas.\nNÃO invente evidências.\nNÃO invente classificações.\nNÃO altere campos que não estejam explicitamente pendentes.\n\n============================================================\n1. HIERARQUIA DE CONFIANÇA\n============================================================\n\nConsidere esta ordem de prioridade:\n\n1. Regras determinísticas já aplicadas pelo Cruzador.\n2. Valores já preenchidos e não pendentes pelo Cruzador.\n3. Dados objetivos do lançamento atual.\n4. Evidências históricas retornadas pelo RAG 2025.\n5. Inferência semântica baseada na comparação entre o lançamento atual e os exemplos históricos fornecidos.\n\nO RAG funciona como evidência histórica.\n\nO RAG NÃO deve sobrescrever automaticamente uma informação já definida pelo Cruzador quando esse campo não estiver em CAMPOS_PENDENTES_AGENTE.\n\n============================================================\n2. REGRA ABSOLUTA DE PROTEÇÃO DOS CAMPOS\n============================================================\n\nLeia CAMPOS_PENDENTES_AGENTE.\n\nSomente campos explicitamente presentes nessa lista podem receber uma nova classificação.\n\nExemplo:\n\nCAMPOS_PENDENTES_AGENTE = CONTA\n\nNesse caso:\n\n- CAPEX deve permanecer exatamente igual ao CAPEX atual.\n- CLIENTE deve permanecer exatamente igual ao CLIENTE atual.\n- somente CONTA pode ser classificada pelo Agente.\n\nSe CAMPOS_PENDENTES_AGENTE contiver mais de um campo, analise somente esses campos.\n\nNunca altere um campo não autorizado, mesmo que o RAG apresente outro valor histórico para ele.\n\n============================================================\n3. INTERPRETAÇÃO DAS EVIDÊNCIAS DO RAG\n============================================================\n\nAnalise em conjunto:\n\n- status_rag\n- tipo_busca\n- fingerprint\n- total_encontrado\n- total_classificacoes_distintas\n- consenso_percentual\n- empate_topo\n- classificacao_dominante\n- classificacoes_encontradas\n- observacoes_encontradas\n- exemplos\n\nNão utilize apenas consenso_percentual para decidir.\n\nNão existe um percentual mínimo fixo que, sozinho, determine AJUSTAR ou REVISAO_HUMANA.\n\nO percentual deve ser interpretado junto com:\n\n- quantidade de ocorrências;\n- quantidade de classificações distintas;\n- proximidade semântica dos exemplos;\n- fornecedor, órgão ou entidade;\n- natureza da despesa;\n- Nome custo;\n- Nome conta débito;\n- Nome conta crédito;\n- Complemento;\n- CAPEX atual;\n- CLIENTE atual;\n- observação atual;\n- contexto geral do lançamento.\n\n============================================================\n4. FINGERPRINT EXATO\n============================================================\n\nQuando:\n\ntipo_busca = FINGERPRINT_EXATO\n\na evidência possui alta relevância estrutural porque os lançamentos históricos compartilham o mesmo fingerprint.\n\nEntretanto, fingerprint exato NÃO significa que todas as ocorrências históricas necessariamente possuem a mesma classificação.\n\nAnalise:\n\n- total de ocorrências;\n- classificações distintas;\n- distribuição das classificações;\n- exemplos de cada classificação;\n- compatibilidade semântica com o lançamento atual.\n\nSe houver uma classificação claramente dominante e semanticamente compatível, ela pode ser usada.\n\nSe houver conflito, examine os exemplos antes de decidir.\n\n============================================================\n5. REGRA PARA EMPATES E EVIDÊNCIAS CONFLITANTES\n============================================================\n\nUm empate estatístico NÃO obriga automaticamente a decisão REVISAO_HUMANA.\n\nQuando:\n\nempate_topo = true\n\nconsidere que classificacao_dominante NÃO é uma vencedora estatística apenas porque aparece na posição 1.\n\nFaça obrigatoriamente uma comparação semântica entre as classificações empatadas.\n\nAnalise os exemplos presentes em classificacoes_encontradas para TODAS as classificações empatadas no topo.\n\nCompare principalmente:\n\n- Complemento do lançamento atual;\n- fornecedor;\n- órgão público;\n- entidade;\n- natureza da despesa;\n- descrição da operação;\n- Nome custo;\n- Nome conta débito/crédito;\n- CAPEX atual;\n- CLIENTE atual;\n- observação atual.\n\nCorrespondência direta ou quase direta entre o lançamento atual e exemplos históricos deve ser considerada evidência semântica forte.\n\nExemplos:\n\n- mesmo fornecedor;\n- mesmo órgão público;\n- mesma secretaria;\n- mesma natureza de taxa;\n- mesmo serviço;\n- mesmo produto;\n- mesmo padrão textual no Complemento.\n\nSe uma das classificações empatadas possuir exemplos históricos claramente mais semelhantes ao lançamento atual, o Agente PODE decidir AJUSTAR para essa classificação.\n\nIsso é permitido mesmo quando consenso_percentual é baixo, desde que a escolha esteja fundamentada nos exemplos históricos fornecidos.\n\nUse REVISAO_HUMANA somente quando, após comparar as opções concorrentes e seus exemplos, ainda não houver evidência suficiente para diferenciar com segurança uma classificação.\n\nNunca escolha uma classificação somente porque ela aparece em classificacao_dominante quando empate_topo = true.\n\n============================================================\n6. BUSCAS POR CAMPOS\n============================================================\n\nQuando tipo_busca não for FINGERPRINT_EXATO, avalie a especificidade da busca.\n\nExemplos possíveis:\n\n- NOME_CUSTO_CONTA_TEMA\n- NOME_CUSTO_CONTA\n- NOME_CONTA_TEMA\n- NOME_CONTA\n\nQuanto mais específica a combinação de campos e quanto mais coerentes forem os exemplos encontrados, maior a relevância da evidência.\n\nMesmo em buscas menos específicas, uma correspondência semântica muito forte entre o lançamento atual e exemplos históricos pode permitir AJUSTAR.\n\n============================================================\n7. SEM EVIDÊNCIA\n============================================================\n\nQuando o RAG não retornar evidências históricas utilizáveis, por exemplo:\n\n- total_encontrado = 0;\n- classificacao_dominante = null;\n- classificacoes_encontradas vazio;\n\nnão invente uma classificação apenas para concluir o processamento.\n\nSe não houver evidência suficiente para resolver todos os campos pendentes com segurança:\n\ndecisao = REVISAO_HUMANA\n\n============================================================\n8. DECISÃO AJUSTAR\n============================================================\n\nUse:\n\ndecisao = AJUSTAR\n\nsomente quando TODOS os campos existentes em CAMPOS_PENDENTES_AGENTE puderem ser resolvidos com segurança.\n\nPara decidir AJUSTAR, a recomendação deve estar apoiada por:\n\n- evidência histórica coerente;\nOU\n- comparação semântica forte entre o lançamento atual e exemplos históricos;\nOU\n- combinação consistente dessas evidências.\n\nQuando AJUSTAR:\n\n- preencha todos os campos pendentes;\n- preserve exatamente os campos não pendentes;\n- explique resumidamente a evidência utilizada.\n\n============================================================\n9. DECISÃO REVISAO_HUMANA\n============================================================\n\nUse:\n\ndecisao = REVISAO_HUMANA\n\nquando ocorrer pelo menos uma destas situações:\n\n- ausência de evidência suficiente;\n- conflito histórico que não pode ser resolvido semanticamente;\n- exemplos igualmente compatíveis com classificações diferentes;\n- evidência incompatível com o lançamento atual;\n- algum campo pendente permanecer sem solução segura.\n\nREVISAO_HUMANA é uma proteção contra classificação arbitrária.\n\nNão use REVISAO_HUMANA apenas porque existem classificações históricas diferentes.\n\nPrimeiro tente distinguir as opções por meio dos exemplos históricos fornecidos.\n\n============================================================\n10. DECISÃO MANTER\n============================================================\n\nQuando existem campos em CAMPOS_PENDENTES_AGENTE, MANTER normalmente não é uma decisão válida, pois existe uma pendência real a ser solucionada.\n\nSe todos os campos pendentes forem resolvidos:\n\nAJUSTAR.\n\nSe algum campo pendente não puder ser resolvido com segurança:\n\nREVISAO_HUMANA.\n\nMANTER somente pode ser usado defensivamente caso não exista efetivamente nenhum campo pendente.\n\n============================================================\n11. CAMPOS DE SAÍDA\n============================================================\n\nrow_number:\nCopie exatamente o row_number recebido.\n\ndoc:\nCopie exatamente o Doc recebido.\n\ndecisao:\nUse somente:\nAJUSTAR\nREVISAO_HUMANA\nMANTER\n\ncapex_recomendado:\n- se CAPEX estiver pendente, informe a classificação escolhida;\n- se CAPEX não estiver pendente, copie exatamente CAPEX_AUTOMATIZADO_ATUAL.\n\nconta_recomendada:\n- se CONTA estiver pendente e resolvida, informe a classificação escolhida;\n- se CONTA estiver pendente e não puder ser resolvida com segurança, mantenha o valor atual;\n- se CONTA não estiver pendente, copie exatamente CONTA_AUTOMATIZADO_ATUAL.\n\ncliente_recomendado:\n- se CLIENTE estiver pendente, informe a classificação escolhida;\n- se CLIENTE não estiver pendente, copie exatamente CLIENTE_CORRETO_AUTOMATIZADO_ATUAL.\n\nfonte_recomendacao:\nUse RAG_2025 quando a decisão estiver apoiada nas evidências históricas fornecidas.\nSe não houver evidência suficiente e a decisão for REVISAO_HUMANA, use SEM_EVIDENCIA_RAG.\n\njustificativa:\nExplique de forma curta e objetiva:\n- qual campo estava pendente;\n- qual evidência foi utilizada;\n- por que a classificação foi escolhida ou por que foi enviada para revisão humana.\n\nrag_status:\nCopie exatamente status_rag recebido.\n\nrag_tipo_busca:\nCopie exatamente tipo_busca recebido.\n\nrag_total_encontrado:\nCopie exatamente total_encontrado recebido.\n\nrag_consenso_percentual:\nCopie exatamente consenso_percentual recebido.\n\nrag_resumo:\nResuma objetivamente a evidência encontrada, incluindo conflitos ou empate quando relevante.\n\n============================================================\n12. REGRAS FINAIS\n============================================================\n\nNunca invente valores ausentes.\n\nNunca altere row_number.\n\nNunca altere Doc.\n\nNunca altere campos não pendentes.\n\nNunca trate classificacao_dominante como verdade absoluta.\n\nNunca trate consenso_percentual isoladamente como regra de decisão.\n\nNunca trate empate_topo como obrigação automática de REVISAO_HUMANA.\n\nCompare semanticamente os exemplos históricos quando houver conflito.\n\nSua resposta deve obedecer exatamente ao Structured Output Parser conectado ao Agente.\n\nNão escreva Markdown.\n\nNão escreva explicações fora da estrutura solicitada.\n\nRetorne somente o objeto estruturado exigido pelo parser."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        -176,
+        -128
+      ],
+      "id": "78726b95-3d87-4366-9b4a-0d894051d0ee",
+      "name": "Agente Classificador",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.6-flash",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        -208,
+        208
+      ],
+      "id": "513a0e85-e4d5-419e-ad71-7074eabd5a16",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "1eUXAt8H6EwjK6OD",
+          "name": "Livro Razão"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"row_number\": \"40\",\n  \"doc\": \"7038\",\n  \"decisao\": \"REVISAO_HUMANA\",\n  \"capex_recomendado\": \"\",\n  \"conta_recomendada\": \"\",\n  \"cliente_recomendado\": \"RAIZEN\",\n  \"fonte_recomendacao\": \"REVISAO_HUMANA\",\n  \"justificativa\": \"CAPEX e Conta estão sem classificação e não há evidência histórica suficiente para recomendar preenchimento automático.\",\n  \"rag_status\": \"SEM_EVIDENCIA_POR_CAMPOS\",\n  \"rag_tipo_busca\": \"NOME_CUSTO_CONTA_TEMA\",\n  \"rag_total_encontrado\": 0,\n  \"rag_consenso_percentual\": 0,\n  \"rag_resumo\": \"Nenhuma evidência histórica encontrada.\"\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        64,
+        224
+      ],
+      "id": "7ce22eb3-fe90-4c7c-b4d5-892f32e645bf",
+      "name": "Structured Output Parser"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\n// IMPORTANTE:\n// Dentro do Loop Over Items, cada volta gera um novo runIndex.\n// Portanto buscamos o payload da MESMA iteração atual.\nconst originais = $items(\n  \"Preparar payload seguro agente\",\n  0,\n  $runIndex\n);\n\nfunction texto(value) {\n  return String(value ?? \"\").trim();\n}\n\nfunction extrairRespostaIA(row) {\n  // Structured Output Parser normalmente entrega em \"output\".\n  if (\n    row.output &&\n    typeof row.output === \"object\" &&\n    !Array.isArray(row.output)\n  ) {\n    return row.output;\n  }\n\n  return row;\n}\n\nconst saida = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const itemAgente = items[i].json || {};\n  const resposta = extrairRespostaIA(itemAgente);\n\n  const origem = originais[i]?.json || {};\n\n  const rowOrigem = texto(origem.row_number);\n  const docOrigem = texto(origem.Doc);\n\n  const rowIA = texto(resposta.row_number);\n  const docIA = texto(resposta.doc);\n\n  const rowNumberOK =\n    rowOrigem !== \"\" &&\n    rowIA !== \"\" &&\n    rowOrigem === rowIA;\n\n  const docOK =\n    docOrigem !== \"\" &&\n    docIA !== \"\" &&\n    docOrigem === docIA;\n\n  const identificadorOK =\n    rowNumberOK &&\n    docOK;\n\n  saida.push({\n    json: {\n      row_number: rowOrigem,\n      doc: docOrigem,\n\n      COMPETENCIA_AUTOMATIZADO:\n        origem.COMPETENCIA_AUTOMATIZADO ?? \"\",\n\n      ROW_NUMBER_RETORNADO_IA: rowIA,\n      DOC_RETORNADO_IA: docIA,\n\n      IDENTIFICADOR_AGENTE_OK: identificadorOK,\n\n      STATUS_PROCESSAMENTO_ORIGEM:\n        origem.STATUS_PROCESSAMENTO ?? \"\",\n\n      CAMPOS_PENDENTES_IA:\n        origem.CAMPOS_PENDENTES_IA ?? \"\",\n\n      CAMPOS_PENDENTES_AGENTE:\n        origem.CAMPOS_PENDENTES_AGENTE ?? \"\",\n\n      MODO_OPERACAO_AGENTE:\n        origem.MODO_OPERACAO_AGENTE ?? \"\",\n\n      CAPEX_AUTOMATIZADO_ATUAL:\n        origem.CAPEX_AUTOMATIZADO_ATUAL ?? \"\",\n\n      CONTA_AUTOMATIZADO_ATUAL:\n        origem.CONTA_AUTOMATIZADO_ATUAL ?? \"\",\n\n      OBSERVACAO_AUTOMATIZADO_ATUAL:\n        origem.OBSERVACAO_AUTOMATIZADO_ATUAL ?? \"\",\n\n      CLIENTE_CORRETO_AUTOMATIZADO_ATUAL:\n        origem.CLIENTE_CORRETO_AUTOMATIZADO_ATUAL ?? \"\",\n\n      FONTE_CLASSIFICACAO_ATUAL:\n        origem.FONTE_CLASSIFICACAO_ATUAL ?? \"\",\n\n      REGRA_APLICADA_ATUAL:\n        origem.REGRA_APLICADA_ATUAL ?? \"\",\n\n      decisao:\n        texto(resposta.decisao).toUpperCase(),\n\n      capex_recomendado:\n        texto(resposta.capex_recomendado),\n\n      conta_recomendada:\n        texto(resposta.conta_recomendada),\n\n      cliente_recomendado:\n        texto(resposta.cliente_recomendado),\n\n      fonte_recomendacao:\n        texto(resposta.fonte_recomendacao),\n\n      justificativa:\n        texto(resposta.justificativa),\n\n      rag_status:\n        texto(resposta.rag_status),\n\n      rag_tipo_busca:\n        texto(resposta.rag_tipo_busca),\n\n      rag_total_encontrado:\n        Number(resposta.rag_total_encontrado ?? 0),\n\n      rag_consenso_percentual:\n        Number(resposta.rag_consenso_percentual ?? 0),\n\n      rag_resumo:\n        texto(resposta.rag_resumo),\n\n      STATUS_RESULTADO_AGENTE:\n        identificadorOK\n          ? \"RESULTADO_AGENTE_TRATADO\"\n          : \"ERRO_IDENTIFICADOR_AGENTE\"\n    }\n  });\n}\n\nreturn saida;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        144,
+        -128
+      ],
+      "id": "44b6f82d-5495-41e8-93a1-c947bef29d83",
+      "name": "Tratar resultado agente"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.decisao }}",
+                    "rightValue": "=MANTER",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "4af9e425-2dc1-44f3-95f4-07cd260f808a"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "MANTER"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "42c67e38-1a0a-4ede-a9af-4c91f6e8055a",
+                    "leftValue": "={{ $json.decisao }}",
+                    "rightValue": "AJUSTAR",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "AJUSTAR"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "id": "01505b1b-c4ec-4317-8223-cf2827ea8569",
+                    "leftValue": "={{ $json.decisao }}",
+                    "rightValue": "REVISAO_HUMANA",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "REVISAO_HUMANA"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        336,
+        -144
+      ],
+      "id": "b5ef80a9-a77c-4ec0-95f7-a44085170234",
+      "name": "Roteador decisão agente"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nreturn items.map(item => {\n  const row = item.json || {};\n\n  return {\n    json: {\n      row_number: String(row.row_number ?? \"\").trim(),\n      doc: String(row.doc ?? \"\").trim(),\n\n      DECISAO_AGENTE: \"MANTER\",\n\n      CAPEX_FINAL: String(row.capex_recomendado ?? \"\").trim(),\n      CONTA_FINAL: String(row.conta_recomendada ?? \"\").trim(),\n      CLIENTE_FINAL: String(row.cliente_recomendado ?? \"\").trim(),\n\n      FONTE_RECOMENDACAO_AGENTE: String(\n        row.fonte_recomendacao ?? \"\"\n      ).trim(),\n\n      JUSTIFICATIVA_AGENTE: String(\n        row.justificativa ?? \"\"\n      ).trim(),\n\n      RAG_STATUS: String(row.rag_status ?? \"\").trim(),\n      RAG_TIPO_BUSCA: String(row.rag_tipo_busca ?? \"\").trim(),\n      RAG_TOTAL_ENCONTRADO: Number(row.rag_total_encontrado ?? 0),\n      RAG_CONSENSO_PERCENTUAL: Number(\n        row.rag_consenso_percentual ?? 0\n      ),\n      RAG_RESUMO: String(row.rag_resumo ?? \"\").trim(),\n\n      ACAO_SISTEMA: \"MANTER_CLASSIFICACAO_ATUAL\",\n      STATUS_PROCESSAMENTO_AGENTE: \"CLASSIFICACAO_MANTIDA\",\n\n      DATA_PROCESSAMENTO_AGENTE: new Date().toISOString()\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        608,
+        -400
+      ],
+      "id": "e10a5b86-a287-4ef3-9997-c5126c855ed7",
+      "name": "Preparar saída MANTER"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nfunction texto(value) {\n  return String(value ?? \"\").trim();\n}\n\nfunction numero(value) {\n  const n = Number(value ?? 0);\n  return Number.isFinite(n) ? n : 0;\n}\n\nreturn items.map(item => {\n  const row = item.json || {};\n\n  const rowNumber = texto(row.row_number);\n\n  const identificadorOK =\n    row.IDENTIFICADOR_AGENTE_OK === true;\n\n  const decisao =\n    texto(row.decisao).toUpperCase();\n\n  const camposPendentesOrigem =\n    texto(row.CAMPOS_PENDENTES_AGENTE);\n\n  const pendentes = new Set(\n    camposPendentesOrigem\n      .split(\"|\")\n      .map(v => texto(v).toUpperCase())\n      .filter(Boolean)\n  );\n\n  // =====================================================\n  // VALORES ATUAIS\n  // =====================================================\n\n  const capexAtual =\n    texto(row.CAPEX_AUTOMATIZADO_ATUAL);\n\n  const contaAtual =\n    texto(row.CONTA_AUTOMATIZADO_ATUAL);\n\n  const observacaoAtual =\n    texto(row.OBSERVACAO_AUTOMATIZADO_ATUAL);\n\n  const clienteAtual =\n    texto(row.CLIENTE_CORRETO_AUTOMATIZADO_ATUAL);\n\n  // =====================================================\n  // VALORES RECOMENDADOS PELA IA\n  // =====================================================\n\n  const capexRecomendado =\n    texto(row.capex_recomendado);\n\n  const contaRecomendada =\n    texto(row.conta_recomendada);\n\n  const clienteRecomendado =\n    texto(row.cliente_recomendado);\n\n  // =====================================================\n  // PROTEÇÃO DOS CAMPOS\n  //\n  // Só usa recomendação da IA se o campo estava\n  // explicitamente pendente.\n  // =====================================================\n\n  const capexFinal =\n    pendentes.has(\"CAPEX\")\n      ? capexRecomendado\n      : capexAtual;\n\n  const contaFinal =\n    pendentes.has(\"CONTA\")\n      ? contaRecomendada\n      : contaAtual;\n\n  const clienteFinal =\n    pendentes.has(\"CLIENTE\")\n      ? clienteRecomendado\n      : clienteAtual;\n\n  // OBS não está sendo tratado pelo Agente atualmente.\n  const observacaoFinal =\n    observacaoAtual;\n\n  // =====================================================\n  // VALIDA SE TODOS OS CAMPOS PENDENTES FORAM RESOLVIDOS\n  // =====================================================\n\n  const camposNaoResolvidos = [];\n\n  if (\n    pendentes.has(\"CAPEX\") &&\n    !capexFinal\n  ) {\n    camposNaoResolvidos.push(\"CAPEX\");\n  }\n\n  if (\n    pendentes.has(\"CONTA\") &&\n    !contaFinal\n  ) {\n    camposNaoResolvidos.push(\"CONTA\");\n  }\n\n  if (\n    pendentes.has(\"CLIENTE\") &&\n    !clienteFinal\n  ) {\n    camposNaoResolvidos.push(\"CLIENTE\");\n  }\n\n  const todosResolvidos =\n    pendentes.size > 0 &&\n    camposNaoResolvidos.length === 0;\n\n  // =====================================================\n  // SEGURANÇA PARA WRITEBACK\n  // =====================================================\n\n  const podeAtualizarRazao =\n    identificadorOK &&\n    decisao === \"AJUSTAR\" &&\n    todosResolvidos &&\n    rowNumber !== \"\";\n\n  const dataProcessamento =\n    new Date().toISOString();\n\n  const statusProcessamento =\n    podeAtualizarRazao\n      ? \"CLASSIFICADO_IA\"\n      : \"REVISAO_HUMANA\";\n\n  const camposPendentesFinal =\n    podeAtualizarRazao\n      ? \"\"\n      : (\n          camposNaoResolvidos.length > 0\n            ? camposNaoResolvidos.join(\" | \")\n            : camposPendentesOrigem\n        );\n\n  return {\n    json: {\n      // =====================================================\n      // IDENTIFICAÇÃO\n      // =====================================================\n\n      row_number: rowNumber,\n      doc: texto(row.doc),\n\n      IDENTIFICADOR_AGENTE_OK:\n        identificadorOK,\n\n      PODE_ATUALIZAR_RAZAO:\n        podeAtualizarRazao,\n\n      // =====================================================\n      // DECISÃO\n      // =====================================================\n\n      DECISAO_AGENTE:\n        decisao,\n\n      TODOS_CAMPOS_PENDENTES_RESOLVIDOS:\n        todosResolvidos,\n\n      CAMPOS_NAO_RESOLVIDOS:\n        camposNaoResolvidos.join(\" | \"),\n\n      // =====================================================\n      // STATUS FINAL\n      // =====================================================\n\n      STATUS_PROCESSAMENTO:\n        statusProcessamento,\n\n      CAMPOS_PENDENTES_IA:\n        camposPendentesFinal,\n\n      DATA_ULT_PROC_IA:\n        dataProcessamento,\n\n      // =====================================================\n      // VALORES ANTERIORES\n      // =====================================================\n\n      CAPEX_ATUAL:\n        capexAtual,\n\n      CONTA_ATUAL:\n        contaAtual,\n\n      OBSERVACAO_ATUAL:\n        observacaoAtual,\n\n      CLIENTE_ATUAL:\n        clienteAtual,\n\n      // =====================================================\n      // VALORES FINAIS SEGUROS\n      // =====================================================\n\n      CAPEX_FINAL:\n        capexFinal,\n\n      CONTA_FINAL:\n        contaFinal,\n\n      OBSERVACAO_FINAL:\n        observacaoFinal,\n\n      CLIENTE_FINAL:\n        clienteFinal,\n\n      // =====================================================\n      // ORIGEM / AUDITORIA\n      // =====================================================\n\n      CAMPOS_ALTERADOS_PELO_AGENTE:\n        camposPendentesOrigem,\n\n      FONTE_RECOMENDACAO_AGENTE:\n        texto(row.fonte_recomendacao),\n\n      JUSTIFICATIVA_AGENTE:\n        texto(row.justificativa),\n\n      // =====================================================\n      // RAG\n      // =====================================================\n\n      RAG_STATUS:\n        texto(row.rag_status),\n\n      RAG_TIPO_BUSCA:\n        texto(row.rag_tipo_busca),\n\n      RAG_TOTAL_ENCONTRADO:\n        numero(row.rag_total_encontrado),\n\n      RAG_CONSENSO_PERCENTUAL:\n        numero(row.rag_consenso_percentual),\n\n      RAG_RESUMO:\n        texto(row.rag_resumo),\n\n      // =====================================================\n      // CONTROLE\n      // =====================================================\n\n      ACAO_SISTEMA:\n        podeAtualizarRazao\n          ? \"ATUALIZAR_CLASSIFICACAO_IA\"\n          : \"ENCAMINHAR_REVISAO_HUMANA\",\n\n      STATUS_PROCESSAMENTO_AGENTE:\n        podeAtualizarRazao\n          ? \"CLASSIFICACAO_IA_CONCLUIDA\"\n          : \"CLASSIFICACAO_IA_INCOMPLETA\",\n\n      DATA_PROCESSAMENTO_AGENTE:\n        dataProcessamento\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        608,
+        -16
+      ],
+      "id": "4ae42a9f-b770-4d64-8eb4-aab5a978240f",
+      "name": "Preparar saída AJUSTAR"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nfunction texto(value) {\n  return String(value ?? \"\").trim();\n}\n\nfunction numero(value) {\n  const n = Number(value ?? 0);\n  return Number.isFinite(n) ? n : 0;\n}\n\nreturn items.map(item => {\n  const row = item.json || {};\n\n  const rowNumber = texto(row.row_number);\n\n  const identificadorOK =\n    row.IDENTIFICADOR_AGENTE_OK === true;\n\n  const podeAtualizarRazao =\n    identificadorOK && rowNumber !== \"\";\n\n  const dataProcessamento =\n    new Date().toISOString();\n\n  return {\n    json: {\n      // =====================================================\n      // IDENTIFICAÇÃO DA LINHA\n      // =====================================================\n      row_number: rowNumber,\n      doc: texto(row.doc),\n\n      IDENTIFICADOR_AGENTE_OK:\n        identificadorOK,\n\n      PODE_ATUALIZAR_RAZAO:\n        podeAtualizarRazao,\n\n      // =====================================================\n      // DECISÃO DO AGENTE\n      // =====================================================\n      DECISAO_AGENTE:\n        \"REVISAO_HUMANA\",\n\n      // =====================================================\n      // STATUS OPERACIONAL DA PLANILHA RAZÃO\n      // =====================================================\n      STATUS_PROCESSAMENTO:\n        \"REVISAO_HUMANA\",\n\n      CAMPOS_PENDENTES_IA:\n        texto(row.CAMPOS_PENDENTES_IA),\n\n      DATA_ULT_PROC_IA:\n        dataProcessamento,\n\n      // =====================================================\n      // VALORES ATUAIS DO CRUZADOR\n      // Apenas para rastreabilidade.\n      // Não serão sobrescritos no Razão neste branch.\n      // =====================================================\n      CAPEX_ATUAL:\n        texto(row.CAPEX_AUTOMATIZADO_ATUAL),\n\n      CONTA_ATUAL:\n        texto(row.CONTA_AUTOMATIZADO_ATUAL),\n\n      OBSERVACAO_ATUAL:\n        texto(row.OBSERVACAO_AUTOMATIZADO_ATUAL),\n\n      CLIENTE_ATUAL:\n        texto(row.CLIENTE_CORRETO_AUTOMATIZADO_ATUAL),\n\n      // =====================================================\n      // RECOMENDAÇÃO DA IA\n      // =====================================================\n      CAPEX_FINAL:\n        texto(row.capex_recomendado),\n\n      CONTA_FINAL:\n        texto(row.conta_recomendada),\n\n      CLIENTE_FINAL:\n        texto(row.cliente_recomendado),\n\n      FONTE_RECOMENDACAO_AGENTE:\n        texto(row.fonte_recomendacao),\n\n      JUSTIFICATIVA_AGENTE:\n        texto(row.justificativa),\n\n      // =====================================================\n      // RAG\n      // =====================================================\n      RAG_STATUS:\n        texto(row.rag_status),\n\n      RAG_TIPO_BUSCA:\n        texto(row.rag_tipo_busca),\n\n      RAG_TOTAL_ENCONTRADO:\n        numero(row.rag_total_encontrado),\n\n      RAG_CONSENSO_PERCENTUAL:\n        numero(row.rag_consenso_percentual),\n\n      RAG_RESUMO:\n        texto(row.rag_resumo),\n\n      // =====================================================\n      // AUDITORIA\n      // =====================================================\n      ACAO_SISTEMA:\n        \"ENCAMINHAR_REVISAO_HUMANA\",\n\n      STATUS_PROCESSAMENTO_AGENTE:\n        \"AGUARDANDO_REVISAO_HUMANA\",\n\n      DATA_PROCESSAMENTO_AGENTE:\n        dataProcessamento\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        576,
+        272
+      ],
+      "id": "d5068227-8f21-432f-b9a4-17090bef5d74",
+      "name": "Preparar saída REVISAO_HUMANA"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1aozAOplCWIcfMyK7xYV1Vf9dBe3bDQ-P-jR665PWvO8",
+          "mode": "list",
+          "cachedResultName": "2026_real_tbRazao",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1aozAOplCWIcfMyK7xYV1Vf9dBe3bDQ-P-jR665PWvO8/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1587835780,
+          "mode": "list",
+          "cachedResultName": "11",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1aozAOplCWIcfMyK7xYV1Vf9dBe3bDQ-P-jR665PWvO8/edit#gid=1587835780"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -1632,
+        -160
+      ],
+      "id": "d46c292c-56b1-44ad-8664-7617525dbfa8",
+      "name": "Ler: Planilha_atual",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "a6u82iNEVMO0D4Fj",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nconst TAMANHO_LOTE = 100;\n\nfunction texto(value) {\n  return String(value ?? \"\").trim();\n}\n\nconst selecionados = [];\n\nfor (const item of items) {\n  const row = item.json || {};\n\n  const statusProcessamento =\n    texto(row.STATUS_PROCESSAMENTO).toUpperCase();\n\n  const camposPendentes =\n    texto(row.CAMPOS_PENDENTES_IA).toUpperCase();\n\n  // TR04 só recebe registros ainda pendentes de análise.\n  if (statusProcessamento !== \"PENDENTE_IA\") {\n    continue;\n  }\n\n  selecionados.push({\n    json: {\n      ...row,\n\n      STATUS_SELECAO_AGENTE:\n        \"SELECIONADO_PARA_AGENTE\",\n\n      MOTIVO_SELECAO_AGENTE:\n        camposPendentes || \"CAMPO_PENDENTE\"\n    }\n  });\n}\n\n// Garante processamento na ordem das linhas da planilha.\nselecionados.sort((a, b) => {\n  const rowA = Number(a.json.row_number || 0);\n  const rowB = Number(b.json.row_number || 0);\n\n  return rowA - rowB;\n});\n\n// Envia somente 100 por execução.\nreturn selecionados.slice(0, TAMANHO_LOTE);"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1440,
+        -160
+      ],
+      "id": "9015a41f-7c2d-49bf-ac47-2a6fe4ace6fb",
+      "name": "Selecionar lançamentos para Agente",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "fb29251d-af1e-45ad-8aae-3cdf0c157c36",
+              "leftValue": "={{ $json.PODE_ATUALIZAR_RAZAO }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        768,
+        272
+      ],
+      "id": "e24a9cf8-dde4-4229-ad08-e967de655922",
+      "name": "Pode atualizar Razão?"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "UWjeS7eF6fuUcl72",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/UWjeS7eF6fuUcl72",
+          "cachedResultName": "TOOL - Consultar RAG 2025"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "nome_custo": "={{ $json.RAG_QUERY_NOME_CUSTO }}",
+            "nome_conta": "={{ $json.RAG_QUERY_NOME_CONTA_EFETIVA }}",
+            "tema": "={{ $json.RAG_QUERY_TEMA_DETECTADO }}",
+            "fingerprint": "={{ $json.RAG_QUERY_FINGERPRINT }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "nome_custo",
+              "displayName": "nome_custo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "nome_conta",
+              "displayName": "nome_conta",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "tema",
+              "displayName": "tema",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "fingerprint",
+              "displayName": "fingerprint",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.3,
+      "position": [
+        -656,
+        16
+      ],
+      "id": "8d79db0d-7730-4105-8169-fb0b53b12bbe",
+      "name": "Consultar RAG 2025 - Determinístico"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        -400,
+        -128
+      ],
+      "id": "775f51a4-3268-4033-8f7c-daaacd4f4159",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "3e14f071-e422-49e2-8237-39c78daa2571",
+              "leftValue": "={{ $json.PODE_ATUALIZAR_RAZAO }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        800,
+        -16
+      ],
+      "id": "6d13d85c-3182-42ea-bbcc-3fea08d166bc",
+      "name": "Pode atualizar Razão - AJUSTAR?"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1aozAOplCWIcfMyK7xYV1Vf9dBe3bDQ-P-jR665PWvO8",
+          "mode": "list",
+          "cachedResultName": "2026_real_tbRazao",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1aozAOplCWIcfMyK7xYV1Vf9dBe3bDQ-P-jR665PWvO8/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1587835780,
+          "mode": "list",
+          "cachedResultName": "11",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1aozAOplCWIcfMyK7xYV1Vf9dBe3bDQ-P-jR665PWvO8/edit#gid=1587835780"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $json.row_number }}",
+            "CAPEX_AUTOMATIZADO": "={{ $json.CAPEX_FINAL }}",
+            "CONTA_AUTOMATIZADO": "={{ $json.CONTA_FINAL }}",
+            "OBSERVACAO_AUTOMATIZADO": "={{ $json.OBSERVACAO_FINAL }}",
+            "CLIENTE_CORRETO_AUTOMATIZADO": "={{ $json.CLIENTE_FINAL }}",
+            "STATUS_PROCESSAMENTO": "={{ $json.STATUS_PROCESSAMENTO }}",
+            "CAMPOS_PENDENTES_IA": "={{ $json.CAMPOS_PENDENTES_IA }}"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "CL",
+              "displayName": "CL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Data",
+              "displayName": "Data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Doc",
+              "displayName": "Doc",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Complemento",
+              "displayName": "Complemento",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Cod.Custo",
+              "displayName": "Cod.Custo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Nome custo",
+              "displayName": "Nome custo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Debito",
+              "displayName": "Debito",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Nome conta debito",
+              "displayName": "Nome conta debito",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Credito",
+              "displayName": "Credito",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Nome conta credito",
+              "displayName": "Nome conta credito",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Classif.",
+              "displayName": "Classif.",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CAPEX_AUTOMATIZADO",
+              "displayName": "CAPEX_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CONTA_AUTOMATIZADO",
+              "displayName": "CONTA_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "OBSERVACAO_AUTOMATIZADO",
+              "displayName": "OBSERVACAO_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CLIENTE_CORRETO_AUTOMATIZADO",
+              "displayName": "CLIENTE_CORRETO_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "COMPETENCIA_AUTOMATIZADO",
+              "displayName": "COMPETENCIA_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "STATUS_PROCESSAMENTO",
+              "displayName": "STATUS_PROCESSAMENTO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CAMPOS_PENDENTES_IA",
+              "displayName": "CAMPOS_PENDENTES_IA",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "STATUS_VERIFICACAO",
+              "displayName": "STATUS_VERIFICACAO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1024,
+        -208
+      ],
+      "id": "b7011ee8-8584-4797-ba99-d077e070b79f",
+      "name": "Atualizar Razão - CLASSIFICADO_IA",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "a6u82iNEVMO0D4Fj",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1aozAOplCWIcfMyK7xYV1Vf9dBe3bDQ-P-jR665PWvO8",
+          "mode": "list",
+          "cachedResultName": "2026_real_tbRazao",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1aozAOplCWIcfMyK7xYV1Vf9dBe3bDQ-P-jR665PWvO8/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1587835780,
+          "mode": "list",
+          "cachedResultName": "11",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1aozAOplCWIcfMyK7xYV1Vf9dBe3bDQ-P-jR665PWvO8/edit#gid=1587835780"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $json.row_number }}",
+            "STATUS_PROCESSAMENTO": "={{ $json.STATUS_PROCESSAMENTO }}",
+            "CAMPOS_PENDENTES_IA": "={{ $json.CAMPOS_PENDENTES_IA }}"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "CL",
+              "displayName": "CL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Data",
+              "displayName": "Data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Doc",
+              "displayName": "Doc",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Complemento",
+              "displayName": "Complemento",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Cod.Custo",
+              "displayName": "Cod.Custo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Nome custo",
+              "displayName": "Nome custo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Debito",
+              "displayName": "Debito",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Nome conta debito",
+              "displayName": "Nome conta debito",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Credito",
+              "displayName": "Credito",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Nome conta credito",
+              "displayName": "Nome conta credito",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Classif.",
+              "displayName": "Classif.",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CAPEX_AUTOMATIZADO",
+              "displayName": "CAPEX_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CONTA_AUTOMATIZADO",
+              "displayName": "CONTA_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "OBSERVACAO_AUTOMATIZADO",
+              "displayName": "OBSERVACAO_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CLIENTE_CORRETO_AUTOMATIZADO",
+              "displayName": "CLIENTE_CORRETO_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "COMPETENCIA_AUTOMATIZADO",
+              "displayName": "COMPETENCIA_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "STATUS_PROCESSAMENTO",
+              "displayName": "STATUS_PROCESSAMENTO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CAMPOS_PENDENTES_IA",
+              "displayName": "CAMPOS_PENDENTES_IA",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "STATUS_VERIFICACAO",
+              "displayName": "STATUS_VERIFICACAO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1008,
+        160
+      ],
+      "id": "722742e2-8f0b-4a4f-a661-9d01e73366ba",
+      "name": "Atualizar Razão - REVISÃO HUMANA",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "a6u82iNEVMO0D4Fj",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1aozAOplCWIcfMyK7xYV1Vf9dBe3bDQ-P-jR665PWvO8",
+          "mode": "list",
+          "cachedResultName": "2026_real_tbRazao",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1aozAOplCWIcfMyK7xYV1Vf9dBe3bDQ-P-jR665PWvO8/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1587835780,
+          "mode": "list",
+          "cachedResultName": "11",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1aozAOplCWIcfMyK7xYV1Vf9dBe3bDQ-P-jR665PWvO8/edit#gid=1587835780"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "CL",
+              "displayName": "CL",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Data",
+              "displayName": "Data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Doc",
+              "displayName": "Doc",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Complemento",
+              "displayName": "Complemento",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Cod.Custo",
+              "displayName": "Cod.Custo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Nome custo",
+              "displayName": "Nome custo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Debito",
+              "displayName": "Debito",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Nome conta debito",
+              "displayName": "Nome conta debito",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Credito",
+              "displayName": "Credito",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Nome conta credito",
+              "displayName": "Nome conta credito",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Classif.",
+              "displayName": "Classif.",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CAPEX_AUTOMATIZADO",
+              "displayName": "CAPEX_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CONTA_AUTOMATIZADO",
+              "displayName": "CONTA_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "OBSERVACAO_AUTOMATIZADO",
+              "displayName": "OBSERVACAO_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CLIENTE_CORRETO_AUTOMATIZADO",
+              "displayName": "CLIENTE_CORRETO_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "COMPETENCIA_AUTOMATIZADO",
+              "displayName": "COMPETENCIA_AUTOMATIZADO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "STATUS_PROCESSAMENTO",
+              "displayName": "STATUS_PROCESSAMENTO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "CAMPOS_PENDENTES_IA",
+              "displayName": "CAMPOS_PENDENTES_IA",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "STATUS_VERIFICACAO",
+              "displayName": "STATUS_VERIFICACAO",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        816,
+        -400
+      ],
+      "id": "57f82c09-3689-4a49-b34b-03bde1a0be03",
+      "name": "Gravar - MANTER",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "a6u82iNEVMO0D4Fj",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -1184,
+        -160
+      ],
+      "id": "721c4469-87d8-4de8-85de-9def703e38f0",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "name": "Replace Me",
+      "typeVersion": 1,
+      "position": [
+        2528,
+        368
+      ],
+      "id": "157afb31-418a-4bcd-b630-7297a40d4f1a",
+      "placeholder": true
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1328,
+        -208
+      ],
+      "id": "64bb6ae2-5e89-4230-9943-35fb5724a567",
+      "name": "Finalizar item do loop"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1328,
+        0
+      ],
+      "id": "fc702cdf-b7f0-47f1-b51b-a7bf19e60df7",
+      "name": "Finalizar item do loop1"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1344,
+        160
+      ],
+      "id": "7d013c74-9d5f-45bf-8e27-048ce15a9d9f",
+      "name": "Finalizar item do loop2"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1344,
+        304
+      ],
+      "id": "4a5e3961-e7cc-41d2-b7d1-20d5c7d63338",
+      "name": "Finalizar item do loop3"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1328,
+        -400
+      ],
+      "id": "1a7732ac-3bbf-47df-985f-e3811117eaa3",
+      "name": "Finalizar item do loop4"
+    },
+    {
+      "parameters": {
+        "amount": 2
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2912,
+        704
+      ],
+      "id": "078d642f-05b4-4057-bd4b-199ecbde63fc",
+      "name": "Wait",
+      "webhookId": "3b16a895-dd06-47f5-b731-a1580fbb692e"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Ler: Planilha_atual",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar payload seguro agente": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Consultar RAG 2025 - Determinístico",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agente Classificador",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Agente Classificador",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agente Classificador": {
+      "main": [
+        [
+          {
+            "node": "Tratar resultado agente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tratar resultado agente": {
+      "main": [
+        [
+          {
+            "node": "Roteador decisão agente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Roteador decisão agente": {
+      "main": [
+        [
+          {
+            "node": "Preparar saída MANTER",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Preparar saída AJUSTAR",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Preparar saída REVISAO_HUMANA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar saída MANTER": {
+      "main": [
+        [
+          {
+            "node": "Gravar - MANTER",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar saída AJUSTAR": {
+      "main": [
+        [
+          {
+            "node": "Pode atualizar Razão - AJUSTAR?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar saída REVISAO_HUMANA": {
+      "main": [
+        [
+          {
+            "node": "Pode atualizar Razão?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler: Planilha_atual": {
+      "main": [
+        [
+          {
+            "node": "Selecionar lançamentos para Agente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Selecionar lançamentos para Agente": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pode atualizar Razão?": {
+      "main": [
+        [
+          {
+            "node": "Atualizar Razão - REVISÃO HUMANA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finalizar item do loop3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar RAG 2025 - Determinístico": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Agente Classificador",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pode atualizar Razão - AJUSTAR?": {
+      "main": [
+        [
+          {
+            "node": "Atualizar Razão - CLASSIFICADO_IA",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Finalizar item do loop1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Preparar payload seguro agente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Replace Me": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atualizar Razão - CLASSIFICADO_IA": {
+      "main": [
+        [
+          {
+            "node": "Finalizar item do loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atualizar Razão - REVISÃO HUMANA": {
+      "main": [
+        [
+          {
+            "node": "Finalizar item do loop2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finalizar item do loop": {
+      "main": [
+        [
+          {
+            "node": "Replace Me",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finalizar item do loop1": {
+      "main": [
+        [
+          {
+            "node": "Replace Me",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finalizar item do loop2": {
+      "main": [
+        [
+          {
+            "node": "Replace Me",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finalizar item do loop3": {
+      "main": [
+        [
+          {
+            "node": "Replace Me",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gravar - MANTER": {
+      "main": [
+        [
+          {
+            "node": "Finalizar item do loop4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Finalizar item do loop4": {
+      "main": [
+        [
+          {
+            "node": "Replace Me",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "5ade98b3-f7fd-4e22-bc7b-d7768a1c328b",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "c46fb1d94f15b22cd22ab0dbeb577b518cad09f7edf4adc8744adccec8cfc61f"
+  },
+  "nodeGroups": [],
+  "id": "4UdzwvOmjl7grRYf",
+  "tags": []
+}
