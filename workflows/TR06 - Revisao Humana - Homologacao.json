@@ -1,0 +1,70 @@
+{
+  "name": "TR06 - Revisao Humana - Homologacao",
+  "nodes": [
+    {
+      "id": "manual",
+      "name": "Executar homologação",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "fixture",
+      "name": "Dados fictícios",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return [{json:{LANCAMENTO_ID:'TESTE-1',CL:'EMPRESA FICTICIA','Cod.Custo':'001','Nome custo':'TI','Nome conta debito':'LICENCAS','Complemento':'LICENCA 123',COMPETENCIA_AUTOMATIZADO:'11/2026',STATUS_PROCESSAMENTO:'REVISAO_HUMANA',CAMPOS_PENDENTES_IA:'CONTA'}}];"
+      }
+    },
+    {
+      "id": "group",
+      "name": "Agrupar e gerar prévia",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const FIELD_MAP = Object.freeze({\n  CAPEX: 'CAPEX_AUTOMATIZADO',\n  CONTA: 'CONTA_AUTOMATIZADO',\n  CLIENTE: 'CLIENTE_CORRETO_AUTOMATIZADO'\n});\nconst contextFields = [\n  'CL','Cod.Custo','Nome custo','Nome conta debito','Nome conta credito',\n  'Complemento','COMPETENCIA_AUTOMATIZADO','CAPEX_AUTOMATIZADO',\n  'CONTA_AUTOMATIZADO','OBSERVACAO_AUTOMATIZADO',\n  'CLIENTE_CORRETO_AUTOMATIZADO','FINGERPRINT_IA'\n];\nconst required = ['CL','Cod.Custo','Nome custo','Complemento','COMPETENCIA_AUTOMATIZADO'];\nconst str = v => String(v ?? '').trim();\nconst status = v => str(v).toUpperCase();\nconst exact = v => String(v ?? '');\nfunction groupPending(rows) {\n  if (!Array.isArray(rows)) throw new TypeError('rows must be an array');\n  const groups = new Map(), triage = [], counts = new Map();\n  for (const row of rows) {\n    if (!row || typeof row !== 'object') throw new TypeError('invalid row');\n    const id = str(row.LANCAMENTO_ID);\n    if (id) counts.set(id,(counts.get(id)||0)+1);\n  }\n  let pending = 0;\n  for (const row of rows) {\n    const origins = [];\n    if (status(row.STATUS_PROCESSAMENTO)==='REVISAO_HUMANA') origins.push('TR04');\n    if (status(row.STATUS_VERIFICACAO)==='REVISAO_HUMANA') origins.push('TR05');\n    if (!origins.length) continue;\n    pending++;\n    const id = str(row.LANCAMENTO_ID);\n    const item = { lancamentoId:id || null, rowNumber:row.row_number ?? null, origins };\n    const fields = [...new Set(str(row.CAMPOS_PENDENTES_IA).split('|').map(status).filter(Boolean))].sort();\n    let reason;\n    if (!id) reason='SEM_ID_PERSISTENTE';\n    else if (counts.get(id)>1) reason='ID_DUPLICADO';\n    else if (!str(row['Nome conta debito'])) reason='SEM_CONTA_DEBITO';\n    else if (origins.includes('TR05')) reason='ESCOPO_VERIFICACAO_REQUER_TRIAGEM';\n    else if (!fields.length) reason='SEM_CAMPOS_EXPLICITOS';\n    else if (fields.some(f=>!Object.hasOwn(FIELD_MAP,f))) reason='CAMPO_DESCONHECIDO';\n    else if (required.some(f=>!str(row[f])) || ![row['Nome conta debito'],row['Nome conta credito']].some(v=>str(v))) reason='CONTEXTO_INCOMPLETO';\n    if (reason) {triage.push({...item,reason,context:Object.fromEntries(contextFields.map(f=>[f,exact(row[f])]))});continue;}\n    const context = Object.fromEntries(contextFields.map(f=>[f,exact(row[f])]));\n    // Exact values, no semantic normalization; numeric identifiers remain intact.\n    const key = JSON.stringify([context,fields]);\n    if (!groups.has(key)) groups.set(key,{context,fields,items:[]});\n    groups.get(key).items.push(item);\n  }\n  const result = [...groups.values()].map(g=>({...g,quantity:g.items.length}));\n  return {groups:result,triage,summary:{input:rows.length,pending,grouped:result.reduce((n,g)=>n+g.quantity,0),groups:result.length,triage:triage.length}};\n}\n\n\nconst labels={CAPEX:'CAPEX / OH / FB / CART',CONTA:'Conta gerencial',CLIENTE:'Cliente'};\nconst esc=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');\nfunction buildCard(group,groupId,version,suggestions={}){\n if(!groupId||!Number.isInteger(version)||version<1)throw new Error('Invalid group identity');\n if(!group.fields?.length||group.fields.some(f=>!Object.hasOwn(labels,f)))throw new Error('Invalid fields');\n const c=group.context;\n if(!String(c['Nome conta debito']??'').trim())throw new Error('Missing debit account');\n const line=(label,value)=>({decoratedText:{topLabel:label,text:esc(value)||'Não informado',wrapText:true}});\n const action=(fn)=>({function:fn,parameters:[{key:'groupId',value:String(groupId)},{key:'version',value:String(version)}]});\n const widgets=[line('Nome conta débito',c['Nome conta debito']),line('Centro de custo',c['Nome custo']),line('Nome conta crédito',c['Nome conta credito']),line('Complemento',c.Complemento),line('Competência',c.COMPETENCIA_AUTOMATIZADO),line('CAPEX atual',c.CAPEX_AUTOMATIZADO),line('Conta atual',c.CONTA_AUTOMATIZADO),line('Cliente atual',c.CLIENTE_CORRETO_AUTOMATIZADO)];\n for(const f of group.fields){\n const options=(suggestions[f]||[]).filter(s=>s&&s.evidenceId&&typeof s.value==='string'&&s.value.trim()).slice(0,5);\n if(options.length)widgets.push({selectionInput:{name:'sugestao_'+f,label:'Sugestões — '+labels[f],type:'RADIO_BUTTON',items:[...options.map((s,i)=>({text:s.value,value:String(i)})),{text:'Outra classificação',value:'custom',selected:true}]}});\n widgets.push({textInput:{name:'correcao_'+f,label:'Classificação correta — '+labels[f],type:'SINGLE_LINE'}});\n }\n widgets.push({textInput:{name:'justificativa',label:'Observação ou regra (opcional)',type:'MULTIPLE_LINE'}},{selectionInput:{name:'escopo',label:'Aplicação da correção',type:'RADIO_BUTTON',items:[{text:'Somente estes lançamentos',value:'once',selected:true},{text:'Solicitar regra recorrente',value:'always'},{text:'Referência para IA',value:'reference'}]}},{buttonList:{buttons:[{text:'Confirmar classificação',onClick:{action:action('confirmar')}},{text:'Separar grupo',onClick:{action:action('separar')}},{text:'Responder depois',onClick:{action:action('adiar')}}]}});\n return {cardsV2:[{cardId:'revisao-'+groupId,card:{header:{title:'Assistente Livro Razão',subtitle:String(group.quantity)+' lançamento(s)'},sections:[{widgets}]}}]};\n}\n\n\nconst result=groupPending($input.all().map(i=>i.json));\nreturn [{json:{mode:'DRY_RUN',summary:result.summary,triage:result.triage,groups:result.groups.map((g,i)=>({...g,preview:buildCard(g,'preview-'+(i+1),1)}))}}];"
+      }
+    }
+  ],
+  "connections": {
+    "Executar homologação": {
+      "main": [
+        [
+          {
+            "node": "Dados fictícios",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dados fictícios": {
+      "main": [
+        [
+          {
+            "node": "Agrupar e gerar prévia",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
