@@ -1,0 +1,149 @@
+{
+  "name": "TR06 v3 - Persistencia HITL - Homologacao",
+  "nodes": [
+    {
+      "id": "manual",
+      "name": "Executar homologação",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "read",
+      "name": "Ler quatro abas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/CONFIGURAR_ID_PLANILHA/values:batchGet?ranges=tbRazao!A:T&ranges=REVISAO_HUMANA_GRUPOS!A:J&ranges=REVISAO_HUMANA_ITENS!A:F&ranges=LOG_REVISAO_HUMANA!A:I&valueRenderOption=FORMATTED_VALUE",
+        "options": {}
+      }
+    },
+    {
+      "id": "plan",
+      "name": "Planejar persistência",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const FIELD_MAP = Object.freeze({\n  CAPEX: 'CAPEX_AUTOMATIZADO',\n  CONTA: 'CONTA_AUTOMATIZADO',\n  CLIENTE: 'CLIENTE_CORRETO_AUTOMATIZADO'\n});\nconst contextFields = [\n  'CL','Cod.Custo','Nome custo','Nome conta debito','Nome conta credito',\n  'Complemento','COMPETENCIA_AUTOMATIZADO','CAPEX_AUTOMATIZADO',\n  'CONTA_AUTOMATIZADO','OBSERVACAO_AUTOMATIZADO',\n  'CLIENTE_CORRETO_AUTOMATIZADO','FINGERPRINT_IA'\n];\nconst required = ['CL','Cod.Custo','Nome custo','Complemento','COMPETENCIA_AUTOMATIZADO'];\nconst str = v => String(v ?? '').trim();\nconst status = v => str(v).toUpperCase();\nconst exact = v => String(v ?? '');\nfunction groupPending(rows) {\n  if (!Array.isArray(rows)) throw new TypeError('rows must be an array');\n  const groups = new Map(), triage = [], counts = new Map();\n  for (const row of rows) {\n    if (!row || typeof row !== 'object') throw new TypeError('invalid row');\n    const id = str(row.LANCAMENTO_ID);\n    if (id) counts.set(id,(counts.get(id)||0)+1);\n  }\n  let pending = 0;\n  for (const row of rows) {\n    const origins = [];\n    if (status(row.STATUS_PROCESSAMENTO)==='REVISAO_HUMANA') origins.push('TR04');\n    if (status(row.STATUS_VERIFICACAO)==='REVISAO_HUMANA') origins.push('TR05');\n    if (!origins.length) continue;\n    pending++;\n    const id = str(row.LANCAMENTO_ID);\n    const item = { lancamentoId:id || null, rowNumber:row.row_number ?? null, origins };\n    const fields = [...new Set(str(row.CAMPOS_PENDENTES_IA).split('|').map(status).filter(Boolean))].sort();\n    let reason;\n    if (!id) reason='SEM_ID_PERSISTENTE';\n    else if (counts.get(id)>1) reason='ID_DUPLICADO';\n    else if (!str(row['Nome conta debito'])) reason='SEM_CONTA_DEBITO';\n    else if (origins.includes('TR05')) reason='ESCOPO_VERIFICACAO_REQUER_TRIAGEM';\n    else if (!fields.length) reason='SEM_CAMPOS_EXPLICITOS';\n    else if (fields.some(f=>!Object.hasOwn(FIELD_MAP,f))) reason='CAMPO_DESCONHECIDO';\n    else if (required.some(f=>!str(row[f])) || ![row['Nome conta debito'],row['Nome conta credito']].some(v=>str(v))) reason='CONTEXTO_INCOMPLETO';\n    if (reason) {triage.push({...item,reason,context:Object.fromEntries(contextFields.map(f=>[f,exact(row[f])]))});continue;}\n    const context = Object.fromEntries(contextFields.map(f=>[f,exact(row[f])]));\n    // Exact values, no semantic normalization; numeric identifiers remain intact.\n    const key = JSON.stringify([context,fields]);\n    if (!groups.has(key)) groups.set(key,{context,fields,items:[]});\n    groups.get(key).items.push(item);\n  }\n  const result = [...groups.values()].map(g=>({...g,quantity:g.items.length}));\n  return {groups:result,triage,summary:{input:rows.length,pending,grouped:result.reduce((n,g)=>n+g.quantity,0),groups:result.length,triage:triage.length}};\n}\n\n\nconst labels={CAPEX:'CAPEX / OH / FB / CART',CONTA:'Conta gerencial',CLIENTE:'Cliente'};\nconst esc=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');\nfunction buildCard(group,groupId,version,suggestions={}){\n if(!groupId||!Number.isInteger(version)||version<1)throw new Error('Invalid group identity');\n if(!group.fields?.length||group.fields.some(f=>!Object.hasOwn(labels,f)))throw new Error('Invalid fields');\n const c=group.context;\n if(!String(c['Nome conta debito']??'').trim())throw new Error('Missing debit account');\n const line=(label,value)=>({decoratedText:{topLabel:label,text:esc(value)||'Não informado',wrapText:true}});\n const action=(fn)=>({function:fn,parameters:[{key:'groupId',value:String(groupId)},{key:'version',value:String(version)}]});\n const widgets=[line('Nome conta débito',c['Nome conta debito']),line('Centro de custo',c['Nome custo']),line('Nome conta crédito',c['Nome conta credito']),line('Complemento',c.Complemento),line('Competência',c.COMPETENCIA_AUTOMATIZADO),line('CAPEX atual',c.CAPEX_AUTOMATIZADO),line('Conta atual',c.CONTA_AUTOMATIZADO),line('Cliente atual',c.CLIENTE_CORRETO_AUTOMATIZADO)];\n for(const f of group.fields){\n const options=(suggestions[f]||[]).filter(s=>s&&s.evidenceId&&typeof s.value==='string'&&s.value.trim()).slice(0,5);\n if(options.length)widgets.push({selectionInput:{name:'sugestao_'+f,label:'Sugestões — '+labels[f],type:'RADIO_BUTTON',items:[...options.map((s,i)=>({text:s.value,value:String(i)})),{text:'Outra classificação',value:'custom',selected:true}]}});\n widgets.push({textInput:{name:'correcao_'+f,label:'Classificação correta — '+labels[f],type:'SINGLE_LINE'}});\n }\n widgets.push({textInput:{name:'justificativa',label:'Observação ou regra (opcional)',type:'MULTIPLE_LINE'}},{selectionInput:{name:'escopo',label:'Aplicação da correção',type:'RADIO_BUTTON',items:[{text:'Somente estes lançamentos',value:'once',selected:true},{text:'Solicitar regra recorrente',value:'always'},{text:'Referência para IA',value:'reference'}]}},{buttonList:{buttons:[{text:'Confirmar classificação',onClick:{action:action('confirmar')}},{text:'Separar grupo',onClick:{action:action('separar')}},{text:'Responder depois',onClick:{action:action('adiar')}}]}});\n return {cardsV2:[{cardId:'revisao-'+groupId,card:{header:{title:'Assistente Livro Razão',subtitle:String(group.quantity)+' lançamento(s)'},sections:[{widgets}]}}]};\n}\n\n\n\nconst ranges=$input.first().json.valueRanges;\nif(!Array.isArray(ranges)||ranges.length!==4) throw Error('Leitura incompleta');\nconst headers=[\nnull,\n['GROUP_ID','VERSION','STATUS','CONTEXT_JSON','FIELDS','QUANTITY','CHAT_SPACE','CHAT_MESSAGE','CREATED_AT','UPDATED_AT'],\n['GROUP_ID','LANCAMENTO_ID','ROW_NUMBER','ORIGINS','STATUS','SNAPSHOT_JSON'],\n['EVENT_ID','GROUP_ID','VERSION','ACTION','ACTOR','TIMESTAMP','BEFORE_JSON','AFTER_JSON','RESULT']];\nconst tables=ranges.map((r,i)=>{const v=r.values||[];if(!v.length)throw Error('Aba sem cabeçalho');if(headers[i]&&JSON.stringify(v[0])!==JSON.stringify(headers[i]))throw Error('Cabeçalho inesperado: '+i);if(new Set(v[0]).size!==v[0].length)throw Error('Cabeçalho duplicado');return v.slice(1).map((row,j)=>({...Object.fromEntries(v[0].map((h,k)=>[h,row[k]??''])),row_number:j+2}));});\nfor(const h of ['LANCAMENTO_ID','STATUS_PROCESSAMENTO','STATUS_VERIFICACAO','CAMPOS_PENDENTES_IA',...contextFields])if(!ranges[0].values[0].includes(h))throw Error('Coluna ausente: '+h);\nconst result=groupPending(tables[0]);\nconst existingGroups=new Map(), existingItems=new Map(), occupied=new Map();\nfor(const g of tables[1]){if(!g.GROUP_ID||existingGroups.has(g.GROUP_ID))throw Error('Grupo inválido ou duplicado');existingGroups.set(g.GROUP_ID,g);}\nfor(const i of tables[2]){const k=JSON.stringify([i.GROUP_ID,i.LANCAMENTO_ID]);if(!i.LANCAMENTO_ID||existingItems.has(k)||!existingGroups.has(i.GROUP_ID))throw Error('Item inválido ou duplicado');existingItems.set(k,i);if(occupied.has(i.LANCAMENTO_ID))throw Error('ID em múltiplos grupos');occupied.set(i.LANCAMENTO_ID,i.GROUP_ID);}\nconst now=new Date().toISOString(), groups=[],items=[],logs=[],previews=[];\nlet skipped=0,triageSkipped=0;\nconst candidates=[...result.groups.map(g=>({...g,kind:'PENDENTE'})),...result.triage.filter(t=>t.lancamentoId&&t.reason!=='ID_DUPLICADO').map(t=>({context:t.context,fields:[],items:[t],quantity:1,kind:'TRIAGEM',reason:t.reason}))];\nfor(const g of candidates){\n const fresh=g.items.filter(i=>!occupied.has(i.lancamentoId));\n if(!fresh.length){if(g.kind==='TRIAGEM')triageSkipped++;else skipped++;continue;}\n // Existing memberships are never silently changed; new arrivals get a new group.\n const identity=JSON.stringify([g.kind,g.context,g.fields,g.reason||'',fresh.map(i=>i.lancamentoId).sort()]);\n let seq=existingGroups.size+groups.length+1; while(existingGroups.has('HITL-'+seq)||groups.some(x=>x[0]==='HITL-'+seq))seq++; const id='HITL-'+seq;\n if(id.length>40000)throw Error('Identificador excede limite seguro');\n if(existingGroups.has(id))throw Error('Grupo existente sem itens esperados');\n const context=JSON.stringify({...g.context,...(g.reason?{TRIAGE_REASON:g.reason}:{})});\n groups.push([id,1,g.kind,context,g.fields.join('|'),fresh.length,'','',now,now]);\n for(const i of fresh){items.push([id,i.lancamentoId,i.rowNumber??'',i.origins.join('|'),g.kind,JSON.stringify({context:g.context,fields:g.fields,reason:g.reason||''})]);occupied.set(i.lancamentoId,id);}\n logs.push([id, id,1,'CRIAR_GRUPO','TR06',now,'',JSON.stringify({quantity:fresh.length,status:g.kind}),'OK']);\n if(g.kind==='PENDENTE')previews.push({groupId:id,quantity:fresh.length});\n}\nconst names=['REVISAO_HUMANA_GRUPOS','REVISAO_HUMANA_ITENS','LOG_REVISAO_HUMANA'];\nconst data=[groups,items,logs].flatMap((v,i)=>v.length?[{range:names[i]+'!A'+(ranges[i+1].values.length+1),values:v}]:[]);\nreturn [{json:{summary:{...result.summary,newGroups:groups.filter(g=>g[2]==='PENDENTE').length,newTriage:groups.filter(g=>g[2]==='TRIAGEM').length,newItems:items.length,existingGroups:skipped,existingTriage:triageSkipped,unpersistedTriage:result.triage.filter(t=>!t.lancamentoId||t.reason==='ID_DUPLICADO')},data,previews}}];\n"
+      }
+    },
+    {
+      "id": "if",
+      "name": "Tem novos registros?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "has-data",
+              "leftValue": "={{ $json.data.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "write",
+      "name": "Persistir em lote",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        -100
+      ],
+      "parameters": {
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "method": "POST",
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/CONFIGURAR_ID_PLANILHA/values:batchUpdate",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({valueInputOption:'RAW',data:$json.data}) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Executar homologação": {
+      "main": [
+        [
+          {
+            "node": "Ler quatro abas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler quatro abas": {
+      "main": [
+        [
+          {
+            "node": "Planejar persistência",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Planejar persistência": {
+      "main": [
+        [
+          {
+            "node": "Tem novos registros?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tem novos registros?": {
+      "main": [
+        [
+          {
+            "node": "Persistir em lote",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
