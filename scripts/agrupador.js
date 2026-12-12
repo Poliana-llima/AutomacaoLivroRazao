@@ -36,11 +36,12 @@ function groupPending(rows) {
     let reason;
     if (!id) reason='SEM_ID_PERSISTENTE';
     else if (counts.get(id)>1) reason='ID_DUPLICADO';
+    else if (!str(row['Nome conta debito'])) reason='SEM_CONTA_DEBITO';
     else if (origins.includes('TR05')) reason='ESCOPO_VERIFICACAO_REQUER_TRIAGEM';
     else if (!fields.length) reason='SEM_CAMPOS_EXPLICITOS';
     else if (fields.some(f=>!Object.hasOwn(FIELD_MAP,f))) reason='CAMPO_DESCONHECIDO';
     else if (required.some(f=>!str(row[f])) || ![row['Nome conta debito'],row['Nome conta credito']].some(v=>str(v))) reason='CONTEXTO_INCOMPLETO';
-    if (reason) {triage.push({...item,reason});continue;}
+    if (reason) {triage.push({...item,reason,context:Object.fromEntries(contextFields.map(f=>[f,exact(row[f])]))});continue;}
     const context = Object.fromEntries(contextFields.map(f=>[f,exact(row[f])]));
     // Exact values, no semantic normalization; numeric identifiers remain intact.
     const key = JSON.stringify([context,fields]);
