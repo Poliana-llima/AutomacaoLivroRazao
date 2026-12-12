@@ -21,3 +21,10 @@ n8n alvo: 2.38.6 (informado). Google Sheets para persistência; Google Chat App 
 5. Integrar TR01/TR04/TR05 e testar em cópia de homologação.
 
 Google Sheets não fornece transações entre abas; serializar escritores e prever recuperação de falhas parciais antes de ativar. Não usar row_number como chave de atualização definitiva. O endpoint Chat deve verificar autenticidade e identidade; não confiar em campos do card. Não há configuração de produção nesta etapa.
+
+## Requisito funcional — apresentação da conta débito
+- Conforme orientação da responsável pelo projeto, `Nome conta debito` é a referência principal para a decisão humana. Exibir o valor original em destaque no card, antes do centro de custo e complemento, inclusive na triagem TR05.
+- Exibir também Nome conta credito, campo pendente, classificação atual, competência, quantidade e exemplos de lançamentos, conforme autorização de acesso.
+- O agrupador já inclui Nome conta debito na chave exata; nunca agrupar contas débito distintas. Se ausente, indicar explicitamente a ausência e encaminhar para triagem, sem inventar valor.
+- Aprendizagem recorrente deve incluir conta débito no contexto da regra, sem assumir que ela isoladamente determina a classificação. Não oferecer sugestões sem evidência suficiente.
+- Critério de aceite TR06: card e triagem exibem a conta débito original ou aviso de ausência; testes devem verificar ambos os casos.
