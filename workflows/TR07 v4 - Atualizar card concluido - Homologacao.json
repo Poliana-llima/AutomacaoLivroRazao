@@ -1,0 +1,227 @@
+{
+  "name": "TR07 v4 - Atualizar card concluido - Homologacao",
+  "nodes": [
+    {
+      "name": "Executar homologacao",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "id": "e7140001-0000-4000-8000-000000000001",
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "name": "Configurar teste",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "e7140001-0000-4000-8000-000000000002",
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return [{json:{modo:'DRY_RUN',groupId:'HITL-1',version:'1'}}];"
+      }
+    },
+    {
+      "name": "Consultar quatro abas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "id": "e7140001-0000-4000-8000-000000000003",
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/CONFIGURAR_ID_PLANILHA/values:batchGet?ranges=tbRazao%21A%3AS&ranges=REVISAO_HUMANA_GRUPOS%21A%3AJ&ranges=REVISAO_HUMANA_ITENS%21A%3AF&ranges=LOG_REVISAO_HUMANA%21A%3AI&valueRenderOption=FORMATTED_VALUE",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "options": {}
+      }
+    },
+    {
+      "name": "Validar conclusao",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "e7140001-0000-4000-8000-000000000004",
+      "position": [
+        780,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const cfg=$('Configurar teste').first().json;\nif(!['DRY_RUN','ATUALIZAR_CARD'].includes(cfg.modo)||cfg.groupId!=='HITL-1'||cfg.version!=='1')throw Error('Configuracao invalida');\nconst ranges=$input.first().json.valueRanges;\nif(ranges?.length!==4)throw Error('Leitura incompleta');\nconst [rows,groups,items,logs]=ranges.map(r=>{const a=r.values;if(!a?.length||new Set(a[0]).size!==a[0].length)throw Error('Cabecalho invalido');return a.slice(1).map(b=>Object.fromEntries(a[0].map((h,j)=>[h,String(b[j]??'')])));});\nif(rows.length!==200||rows.some(r=>r.CL!=='EMPRESA FICTICIA'||!/^SIM-(11|12)-\\d{3}$/.test(r.LANCAMENTO_ID)))throw Error('Base nao sintetica');\nconst gs=groups.filter(g=>g.GROUP_ID===cfg.groupId),ls=logs.filter(l=>l.EVENT_ID==='TESTE-HITL-1-v1');\nif(gs.length!==1||ls.length!==1)throw Error('Grupo ou auditoria invalida');\nconst g=gs[0],l=ls[0];\nif(g.STATUS!=='CONCLUIDO'||g.VERSION!==cfg.version||g.FIELDS!=='CONTA'||g.QUANTITY!=='20'||l.GROUP_ID!==g.GROUP_ID||l.VERSION!==g.VERSION||l.RESULT!=='CONCLUIDO'||l.ACTOR!=='HOMOLOGACAO_MANUAL'||l.ACTION!=='CORRECAO_TESTE')throw Error('Conclusao nao comprovada');\nif(!/^spaces\\/[\\w-]+$/.test(g.CHAT_SPACE)||!g.CHAT_MESSAGE.startsWith(g.CHAT_SPACE+'/messages/')||!/^spaces\\/[\\w-]+\\/messages\\/[\\w.-]+$/.test(g.CHAT_MESSAGE))throw Error('Associacao invalida');\nconst m=items.filter(i=>i.GROUP_ID===g.GROUP_ID),a=JSON.parse(l.AFTER_JSON),b=JSON.parse(l.BEFORE_JSON),ctx=JSON.parse(g.CONTEXT_JSON);\nif(m.length!==20||new Set(m.map(i=>i.LANCAMENTO_ID)).size!==20||m.some(i=>i.STATUS!=='CORRIGIDO'||i.ORIGINS!=='TR04')||a.escopo!=='once'||a.registros?.length!==20||b.length!==20)throw Error('Itens ou auditoria invalidos');\nfor(const i of m){const rr=rows.filter(r=>r.LANCAMENTO_ID===i.LANCAMENTO_ID),aa=a.registros.filter(r=>r.id===i.LANCAMENTO_ID),bb=b.filter(r=>r.id===i.LANCAMENTO_ID);if(rr.length!==1||aa.length!==1||bb.length!==1)throw Error('ID invalido');const r=rr[0];if(r.CONTA_AUTOMATIZADO!=='Licenças de Software'||r.STATUS_PROCESSAMENTO!=='CLASSIFICADO_HUMANO'||r.CAMPOS_PENDENTES_IA!==''||['CONTA_AUTOMATIZADO','STATUS_PROCESSAMENTO','CAMPOS_PENDENTES_IA'].some(k=>aa[0][k]!==r[k])||Object.keys(ctx).some(k=>k!=='CONTA_AUTOMATIZADO'&&r[k]!==String(ctx[k])))throw Error('Divergencia: '+i.LANCAMENTO_ID);}\nconst esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');\nconst card={cardId:'revisao-'+g.GROUP_ID,card:{header:{title:'Revisão concluída — '+g.GROUP_ID,subtitle:'20 de 20 lançamentos corrigidos | Homologação'},sections:[{widgets:[{decoratedText:{topLabel:'Nome conta débito',text:esc(ctx['Nome conta debito'])}},{decoratedText:{topLabel:'Competência',text:esc(ctx.COMPETENCIA_AUTOMATIZADO)}},{decoratedText:{topLabel:'Classificação aplicada',text:'Licenças de Software'}},{textParagraph:{text:'<b>Justificativa:</b> '+esc(a.justificativa)}},{textParagraph:{text:'Escopo: somente estes lançamentos. Auditoria confirmada. Teste manual, sem resposta real atribuída ao usuário.'}}]}]}};\nreturn [{json:{modo:cfg.modo,groupId:g.GROUP_ID,version:g.VERSION,space:g.CHAT_SPACE,message:g.CHAT_MESSAGE,verified:20,body:{cardsV2:[card]}}}];"
+      }
+    },
+    {
+      "name": "Consultar mensagem original",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "id": "e7140001-0000-4000-8000-000000000005",
+      "position": [
+        1040,
+        0
+      ],
+      "parameters": {
+        "url": "={{ 'https://chat.googleapis.com/v1/' + $json.message }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "options": {}
+      }
+    },
+    {
+      "name": "Planejar atualizacao",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "e7140001-0000-4000-8000-000000000006",
+      "position": [
+        1300,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const p=$('Validar conclusao').first().json,m=$input.first().json;\nif(m.name!==p.message||m.space?.name!==p.space||m.sender?.type!=='BOT'||!m.cardsV2?.some(c=>c.cardId==='revisao-'+p.groupId))throw Error('Mensagem divergente');\nconst old=m.cardsV2.find(c=>c.cardId==='revisao-'+p.groupId);\nif(old.card?.header?.title===p.body.cardsV2[0].card.header.title){if(JSON.stringify(old.card.sections)!==JSON.stringify(p.body.cardsV2[0].card.sections))throw Error('Card concluido divergente');return [];}\nconst actions=(old.card?.sections||[]).flatMap(s=>s.widgets||[]).flatMap(w=>w.buttonList?.buttons||[]).map(b=>Object.fromEntries((b.onClick?.action?.parameters||[]).map(x=>[x.key,x.value])));\nif(!actions.some(a=>a.action==='confirmar'&&a.groupId===p.groupId&&String(a.version)===p.version))throw Error('Card original invalido');\nreturn [{json:{...p,planilhaAlterada:false,cardAlterado:false}}];"
+      }
+    },
+    {
+      "name": "Liberar atualizacao",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "e7140001-0000-4000-8000-000000000007",
+      "position": [
+        1560,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const p=$input.first().json;if(p.modo!=='ATUALIZAR_CARD')return [];return [{json:p}];"
+      }
+    },
+    {
+      "name": "Atualizar card original",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "id": "e7140001-0000-4000-8000-000000000008",
+      "position": [
+        1820,
+        0
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ 'https://chat.googleapis.com/v1/' + $json.message + '?updateMask=cardsV2' }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {}
+      }
+    },
+    {
+      "name": "Conferir retorno",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "id": "e7140001-0000-4000-8000-000000000009",
+      "position": [
+        2080,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const p=$('Liberar atualizacao').first().json,m=$input.first().json;if(m.name!==p.message||m.cardsV2?.[0]?.card?.header?.title!==p.body.cardsV2[0].card.header.title)throw Error('Atualizacao nao confirmada');return [{json:{status:'CARD_ATUALIZADO',groupId:p.groupId,message:m.name,verified:p.verified,planilhaAlterada:false}}];"
+      }
+    }
+  ],
+  "connections": {
+    "Executar homologacao": {
+      "main": [
+        [
+          {
+            "node": "Configurar teste",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configurar teste": {
+      "main": [
+        [
+          {
+            "node": "Consultar quatro abas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar quatro abas": {
+      "main": [
+        [
+          {
+            "node": "Validar conclusao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar conclusao": {
+      "main": [
+        [
+          {
+            "node": "Consultar mensagem original",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar mensagem original": {
+      "main": [
+        [
+          {
+            "node": "Planejar atualizacao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Planejar atualizacao": {
+      "main": [
+        [
+          {
+            "node": "Liberar atualizacao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Liberar atualizacao": {
+      "main": [
+        [
+          {
+            "node": "Atualizar card original",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atualizar card original": {
+      "main": [
+        [
+          {
+            "node": "Conferir retorno",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
