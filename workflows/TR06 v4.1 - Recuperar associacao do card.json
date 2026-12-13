@@ -1,0 +1,155 @@
+{
+  "name": "TR06 v4.1 - Recuperar associacao do card",
+  "nodes": [
+    {
+      "name": "Executar manualmente",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "id": "f7120001-0000-4000-8000-000000000001",
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Configurar associacao",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return [{json:{groupId:'HITL-1',version:1,space:'spaces/CONFIGURAR_ESPACO',message:'spaces/CONFIGURAR_ESPACO/messages/CONFIGURAR_MENSAGEM'}}];"
+      },
+      "id": "f7120001-0000-4000-8000-000000000002",
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "name": "Consultar mensagem",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "={{ 'https://chat.googleapis.com/v1/'+$json.message }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleApi",
+        "options": {}
+      },
+      "id": "f7120001-0000-4000-8000-000000000003",
+      "position": [
+        520,
+        0
+      ]
+    },
+    {
+      "name": "Consultar grupos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/CONFIGURAR_ID_PLANILHA/values:batchGet?ranges=REVISAO_HUMANA_GRUPOS%21A%3AJ&valueRenderOption=FORMATTED_VALUE",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "options": {}
+      },
+      "id": "f7120001-0000-4000-8000-000000000004",
+      "position": [
+        780,
+        0
+      ]
+    },
+    {
+      "name": "Validar associacao",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const g=$input.first().json; const rows=g.valueRanges?.[0]?.values; if(!rows||!rows.length)throw Error('Leitura incompleta'); const h=rows[0]; if(JSON.stringify(h)!==JSON.stringify(['GROUP_ID','VERSION','STATUS','CONTEXT_JSON','FIELDS','QUANTITY','CHAT_SPACE','CHAT_MESSAGE','CREATED_AT','UPDATED_AT']))throw Error('Cabecalho inesperado'); const cfg=$('Configurar associacao').first().json; const matches=rows.slice(1).map((r,i)=>({r,n:i+2})).filter(x=>x.r[0]===cfg.groupId); if(matches.length!==1)throw Error('Grupo ausente ou duplicado'); const {r,n}=matches[0]; if(String(r[1])!==String(cfg.version)||r[2]!=='PENDENTE')throw Error('Estado invalido'); const msg=$('Consultar mensagem').first().json; if(msg.name!==cfg.message||msg.space?.name!==cfg.space||!msg.cardsV2?.some(c=>c.cardId==='revisao-'+cfg.groupId))throw Error('Mensagem nao corresponde ao grupo'); const actions=msg.cardsV2.flatMap(c=>c.card?.sections||[]).flatMap(s=>s.widgets||[]).flatMap(w=>w.buttonList?.buttons||[]).map(b=>Object.fromEntries((b.onClick?.action?.parameters||[]).map(p=>[p.key,p.value]))); if(!actions.some(a=>a.action==='confirmar'&&a.groupId===cfg.groupId&&String(a.version)===String(cfg.version)))throw Error('Versao do card nao confirmada'); if(r[6]===cfg.space&&r[7]===cfg.message)return []; if(r[6]||r[7])throw Error('Associacao conflitante'); if(rows.slice(1).some(x=>x[7]===cfg.message))throw Error('Mensagem associada a outro grupo'); return [{json:{valueInputOption:'RAW',data:[{range:'REVISAO_HUMANA_GRUPOS!G'+n+':H'+n,values:[[cfg.space,cfg.message]]},{range:'REVISAO_HUMANA_GRUPOS!J'+n,values:[[new Date().toISOString()]]}]}}];"
+      },
+      "id": "f7120001-0000-4000-8000-000000000005",
+      "position": [
+        1040,
+        0
+      ]
+    },
+    {
+      "name": "Registrar associacao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/CONFIGURAR_ID_PLANILHA/values:batchUpdate",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "id": "f7120001-0000-4000-8000-000000000006",
+      "position": [
+        1300,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Executar manualmente": {
+      "main": [
+        [
+          {
+            "node": "Configurar associacao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configurar associacao": {
+      "main": [
+        [
+          {
+            "node": "Consultar mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar mensagem": {
+      "main": [
+        [
+          {
+            "node": "Consultar grupos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar grupos": {
+      "main": [
+        [
+          {
+            "node": "Validar associacao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar associacao": {
+      "main": [
+        [
+          {
+            "node": "Registrar associacao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
