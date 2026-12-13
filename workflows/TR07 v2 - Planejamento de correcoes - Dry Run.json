@@ -1,0 +1,97 @@
+{
+  "name": "TR07 v2 - Planejamento de correcoes - Dry Run",
+  "nodes": [
+    {
+      "name": "Executar homologacao",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "id": "e7120001-0000-4000-8000-000000000001",
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "Simular resposta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return [{json:{\"commonEventObject\":{\"parameters\":{\"action\":\"confirmar\",\"groupId\":\"HITL-1\",\"version\":\"1\"},\"formInputs\":{\"escopo\":{\"stringInputs\":{\"value\":[\"once\"]}},\"correcao_CONTA\":{\"stringInputs\":{\"value\":[\"Licenças de Software\"]}},\"justificativa\":{\"stringInputs\":{\"value\":[\"Teste fictício de classificação de licenças de TI.\"]}}}}}}];"
+      },
+      "id": "e7120001-0000-4000-8000-000000000002",
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "name": "Consultar tres abas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "https://sheets.googleapis.com/v4/spreadsheets/CONFIGURAR_ID_PLANILHA/values:batchGet?ranges=tbRazao%21A%3AS&ranges=REVISAO_HUMANA_GRUPOS%21A%3AJ&ranges=REVISAO_HUMANA_ITENS%21A%3AF&valueRenderOption=FORMATTED_VALUE",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "googleSheetsOAuth2Api",
+        "options": {}
+      },
+      "id": "e7120001-0000-4000-8000-000000000003",
+      "position": [
+        520,
+        0
+      ]
+    },
+    {
+      "name": "Planejar correcoes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const ranges=$input.first().json.valueRanges;\nif(!Array.isArray(ranges)||ranges.length!==3)throw Error('Leitura incompleta');\nconst tables=ranges.map(r=>{const v=r.values;if(!v?.length||new Set(v[0]).size!==v[0].length)throw Error('Cabecalho invalido');return v.slice(1).map((a,i)=>({...Object.fromEntries(v[0].map((h,j)=>[h,String(a[j]??'')])),row_number:i+2}));});\nconst [rows,groups,items]=tables;\nconst event=$('Simular resposta').first().json.commonEventObject;\nconst p=event.parameters, f=event.formInputs;\nconst read=k=>{const v=f[k]?.stringInputs?.value;if(!Array.isArray(v)||v.length!==1||typeof v[0]!=='string')throw Error('Campo invalido: '+k);return v[0].trim();};\nif(p.action!=='confirmar'||read('escopo')!=='once')throw Error('Escopo fora da homologacao');\nconst match=groups.filter(g=>g.GROUP_ID===p.groupId);\nif(match.length!==1)throw Error('Grupo ausente ou duplicado');\nconst g=match[0];if(g.STATUS!=='PENDENTE'||g.VERSION!==p.version)throw Error('Grupo ou versao invalida');\nconst context=JSON.parse(g.CONTEXT_JSON), fields=g.FIELDS.split('|').sort();\nconst map={CAPEX:'CAPEX_AUTOMATIZADO',CONTA:'CONTA_AUTOMATIZADO',CLIENTE:'CLIENTE_CORRETO_AUTOMATIZADO'};\nif(!fields.length||new Set(fields).size!==fields.length||fields.some(k=>!Object.hasOwn(map,k)))throw Error('Campos invalidos');\nconst corrections=Object.fromEntries(fields.map(k=>{const v=read('correcao_'+k);if(!v||v.length>200)throw Error('Correcao invalida');return [map[k],v];}));\nif(Object.keys(f).some(k=>k.startsWith('correcao_')&&!fields.includes(k.slice(9))))throw Error('Campo nao autorizado');\nconst members=items.filter(i=>i.GROUP_ID===g.GROUP_ID);\nif(!members.length||members.length!==Number(g.QUANTITY)||new Set(members.map(i=>i.LANCAMENTO_ID)).size!==members.length)throw Error('Quantidade ou IDs invalidos');\nconst plan=members.map(i=>{const m=rows.filter(r=>r.LANCAMENTO_ID===i.LANCAMENTO_ID);if(!i.LANCAMENTO_ID||m.length!==1||items.filter(x=>x.LANCAMENTO_ID===i.LANCAMENTO_ID).length!==1)throw Error('ID ausente ou duplicado');const r=m[0];if(i.STATUS!=='PENDENTE'||i.ORIGINS!=='TR04'||r.STATUS_PROCESSAMENTO!=='REVISAO_HUMANA'||r.STATUS_VERIFICACAO==='REVISAO_HUMANA'||r.CAMPOS_PENDENTES_IA.split('|').sort().join('|')!==fields.join('|'))throw Error('Estado alterado: '+i.LANCAMENTO_ID);const s=JSON.parse(i.SNAPSHOT_JSON);if(JSON.stringify(s.fields.slice().sort())!==JSON.stringify(fields)||Object.keys(context).some(k=>!Object.hasOwn(r,k)||r[k]!==String(context[k])||s.context[k]!==context[k]))throw Error('Contexto alterado: '+i.LANCAMENTO_ID);const after={...corrections,CAMPOS_PENDENTES_IA:'',STATUS_PROCESSAMENTO:'CLASSIFICADO_HUMANO'};return {lancamentoId:i.LANCAMENTO_ID,rowNumber:r.row_number,before:Object.fromEntries(Object.keys(after).map(k=>[k,r[k]])),after};});\nreturn [{json:{mode:'DRY_RUN',groupId:g.GROUP_ID,version:g.VERSION,planned:plan.length,preserved:rows.length-plan.length,planilhaAlterada:false,chatBindingPresent:!!(g.CHAT_SPACE&&g.CHAT_MESSAGE),justificativa:read('justificativa'),plan}}];"
+      },
+      "id": "e7120001-0000-4000-8000-000000000004",
+      "position": [
+        780,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Executar homologacao": {
+      "main": [
+        [
+          {
+            "node": "Simular resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simular resposta": {
+      "main": [
+        [
+          {
+            "node": "Consultar tres abas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar tres abas": {
+      "main": [
+        [
+          {
+            "node": "Planejar correcoes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
